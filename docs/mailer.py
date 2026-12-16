@@ -1,21 +1,52 @@
 """Correo SMTP para notificaciones de ZENKAY; sin archivos adjuntos."""
-import logging,os,smtplib
+import hashlib
+import logging
+import os
+import smtplib
+import ssl
+from dataclasses import dataclass
 from datetime import datetime
 from html import escape as html_escape
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
-from email.utils import formataddr
+from email.utils import formataddr, parseaddr
+
+@dataclass(frozen=True)
+class Delivery:
+    status: str
+    error: str | None = None
+    retry_after: int = 0
+
+
+def sender_for(kind):
+    prefix = f'SMTP_{kind.upper()}_'
+    specific = any(os.environ.get(prefix + key) for key in ('USER', 'PASSWORD', 'FROM'))
+    if specific:
+        user = os.environ.get(prefix + 'USER', '').strip()
+        password = os.environ.get(prefix + 'PASSWORD', '').strip()
+        address = os.environ.get(prefix + 'FROM', '').strip() or user
+    else:
+        user = os.environ.get('GMAIL_USER', '').strip()
+        password = os.environ.get('GMAIL_APP_PASSWORD', '').replace(' ', '')
+        address = user
+    return (user, password, address) if address and bool(user) == bool(password) else None
+
 
 def email_tutor(to, student_name, kind):
-    """Envía una notificación de asistencia en texto y HTML, sin imágenes adjuntas."""
-    user = os.environ.get('GMAIL_USER', '').strip()
-    password = os.environ.get('GMAIL_APP_PASSWORD', '').replace(' ', '').strip()
-    if not user or not password or not to:
-        logging.warning('Correo no enviado: falta remitente, contraseña o destinatario')
-        return False
+    return deliver_attendance_email(to, student_name, kind, datetime.now()).status == 'sent'
+
+
+def deliver_attendance_email(to, student_name, kind, occurred_at, event_id=None):
+    """Envía la hora del movimiento original y clasifica errores para la cola."""
+    sender = sender_for(kind)
+    if not sender:
+        return Delivery('pending', 'smtp_configuration', 3600)
+    if not to or '\n' in to or '\r' in to or '@' not in to or parseaddr(to)[1] != to:
+        return Delivery('failed', 'invalid_recipient')
+    user, password, address = sender
 
     try:
-        now = datetime.now()
+        now = occurred_at
         kind_label = 'Salida' if kind == 'salida' else 'Entrada'
         kind_lower = kind_label.lower()
         display_name = html_escape(str(student_name), quote=True)
@@ -25,9 +56,12 @@ def email_tutor(to, student_name, kind):
 
         # Texto y HTML alternativos; sin adjuntos ni imágenes incrustadas.
         msg = MIMEMultipart('alternative')
-        msg['From'] = formataddr((from_name, user))
+        msg['From'] = formataddr((from_name, address))
         msg['To'] = to
         msg['Subject'] = f'COBACAM | {kind_label} registrada'
+        if event_id:
+            digest = hashlib.sha256(event_id.encode()).hexdigest()
+            msg['Message-ID'] = f'<{digest}@{address.rsplit("@", 1)[-1]}>'
 
         texto = (
             f'COBACAM - Plantel 10 Chicbul\n'
@@ -77,15 +111,46 @@ def email_tutor(to, student_name, kind):
 </html>"""
         msg.attach(MIMEText(html, 'html', 'utf-8'))
 
-        with smtplib.SMTP('smtp.gmail.com', 587, timeout=15) as smtp:
-            smtp.ehlo()
-            smtp.starttls()
-            smtp.ehlo()
-            smtp.login(user, password)
-            smtp.send_message(msg)
-        logging.info('Notificación enviada para %s', student_name)
-        return True
-    except Exception:
-        logging.exception('No se pudo enviar notificación para %s', student_name)
-        return False
+        host = os.environ.get('SMTP_HOST', 'smtp.gmail.com').strip()
+        tls_mode = os.environ.get('SMTP_TLS', 'starttls').strip().lower()
+        if tls_mode not in ('starttls', 'ssl'):
+            return Delivery('pending', 'smtp_configuration', 3600)
+        port = int(os.environ.get('SMTP_PORT', '465' if tls_mode == 'ssl' else '587'))
+        context = ssl.create_default_context()
+        connection = (smtplib.SMTP_SSL(host, port, timeout=15, context=context) if tls_mode == 'ssl'
+                      else smtplib.SMTP(host, port, timeout=15))
+        try:
+            connection.ehlo()
+            if tls_mode == 'starttls':
+                connection.starttls(context=context)
+                connection.ehlo()
+            if user:
+                connection.login(user, password)
+            connection.send_message(msg, from_addr=address, to_addrs=[to])
+        finally:
+            try:
+                connection.close()
+            except OSError:
+                logging.debug('La conexión SMTP se cerró por el servidor')
+        return Delivery('sent')
+    except smtplib.SMTPAuthenticationError:
+        return Delivery('pending', 'smtp_authentication', 3600)
+    except (smtplib.SMTPRecipientsRefused, smtplib.SMTPResponseException) as error:
+        if isinstance(error, smtplib.SMTPRecipientsRefused):
+            code, details = next(iter(error.recipients.values()))
+        else:
+            code, details = error.smtp_code, error.smtp_error
+        details = details.lower()
+        if b'5.4.5' in details or b'4.7.28' in details or (b'daily' in details and b'limit' in details):
+            return Delivery('pending', f'smtp_limit_{code}', 3600)
+        if 400 <= code < 500:
+            return Delivery('pending', f'smtp_temporary_{code}')
+        if isinstance(error, smtplib.SMTPRecipientsRefused) or b'5.1.1' in details:
+            return Delivery('failed', f'smtp_recipient_{code}')
+        return Delivery('pending', f'smtp_response_{code}', 3600)
+    except (OSError, smtplib.SMTPException):
+        return Delivery('pending', 'smtp_connection')
+    except (ValueError, TypeError):
+        logging.warning('Configuración SMTP o mensaje no válido')
+        return Delivery('pending', 'smtp_configuration', 3600)
 

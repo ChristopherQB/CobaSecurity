@@ -4,7 +4,7 @@ import * as React from 'react';
 import { useStudents } from '@/components/data/students-provider';
 import { useTodayAttendance } from '@/components/data/today-attendance-provider';
 import { useRole } from '@/components/auth/use-role';
-import { dataApi } from '@/lib/api';
+import { dataApi, MANUAL_ATTENDANCE_ENABLED, manualAttendanceApi } from '@/lib/api';
 import { PageHeader } from '@/components/page-header';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -14,18 +14,19 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { useToast } from '@/hooks/use-toast';
 import { Search, LogIn, LogOut, Trash2, Users, CheckSquare2, Clock3, FileText, ChevronDown, ChevronUp } from 'lucide-react';
 import type { Attendance, Student } from '@/lib/types';
+import { schoolTime } from '@/lib/attendance-report';
 
 const ALL = '__all__';
 const INITIAL_PAGE_SIZE = 50;
 const MAX_BATCH_SIZE = 150;
 const sorter = new Intl.Collator('es-MX', { numeric: true, sensitivity: 'base' });
 const norm = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('es-MX').trim();
-const hhmm = (date: Date) => date.toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
 const isMovement = (item: Attendance) => item.type === 'entrada' || item.type === 'salida';
 
 export default function ManualEntryPage() {
   const { students, loading, error: studentsError } = useStudents();
-  const { attendance, refreshAttendance, loading: loadingAttendance } = useTodayAttendance();
+  const { attendance, refreshAttendance, loading: loadingAttendance, timezone } = useTodayAttendance();
+  const hhmm = (date: Date) => schoolTime(date, timezone);
   const { isAdmin } = useRole();
   const { toast } = useToast();
 
@@ -38,6 +39,7 @@ export default function ManualEntryPage() {
   const [busyId, setBusyId] = React.useState<string | null>(null);
   const [showPermits, setShowPermits] = React.useState(false);
   const [reason, setReason] = React.useState('');
+  const pendingRegistrations = React.useRef(new Map<string, string>());
 
   const groups = React.useMemo(() => [...new Set(students.map(s => s.grupo.trim()).filter(Boolean))].sort(sorter.compare), [students]);
   const communities = React.useMemo(() => [...new Set(students.map(s => s.comunidad.trim()).filter(Boolean))].sort(sorter.compare), [students]);
@@ -91,12 +93,22 @@ export default function ManualEntryPage() {
   }
 
   async function registerOne(student: Student, type: 'entrada' | 'salida') {
+    if (busy) return;
     setBusy(true);
     setBusyId(student.id);
     try {
-      await dataApi('attendance', {
+      const request = {
         method: 'POST', body: JSON.stringify({ studentId: student.id, type }),
-      });
+      };
+      if (MANUAL_ATTENDANCE_ENABLED) {
+        const movement = `${type}:${student.id}`;
+        const key = pendingRegistrations.current.get(movement) ?? crypto.randomUUID();
+        pendingRegistrations.current.set(movement, key);
+        await manualAttendanceApi('', { ...request, headers: { 'Idempotency-Key': key } });
+        pendingRegistrations.current.delete(movement);
+      } else {
+        await dataApi('attendance', request);
+      }
       await refreshAttendance();
       toast({ title: `${type === 'entrada' ? 'Entrada' : 'Salida'} registrada`, description: student.nombre });
     } catch (err) {
@@ -178,9 +190,15 @@ export default function ManualEntryPage() {
     setBusy(true);
     setBusyId(record.id);
     try {
-      await dataApi(`attendance/${encodeURIComponent(record.id)}/void`, {
+      const route = `/${encodeURIComponent(record.id)}/void`;
+      const request = {
         method: 'POST', body: JSON.stringify({ reason: reasonText }),
-      });
+      };
+      if (MANUAL_ATTENDANCE_ENABLED && record.isManual) {
+        await manualAttendanceApi(route, request);
+      } else {
+        await dataApi(`attendance${route}`, request);
+      }
       await refreshAttendance();
       toast({ title: 'Movimiento anulado', description: 'Ya no cuenta en la asistencia, pero permanece en el historial.' });
     } catch (err) {

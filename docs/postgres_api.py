@@ -4,10 +4,10 @@ NO publicar este servidor ni el puerto PostgreSQL a Internet sin proxy TLS/contr
 """
 import logging
 import threading
-import time
 import os
 from pathlib import Path
-from datetime import datetime
+from datetime import date, datetime
+import re
 
 from flask import Flask, jsonify, request
 from flask_cors import CORS
@@ -18,27 +18,36 @@ from dotenv import load_dotenv
 
 load_dotenv(Path(__file__).with_name('.env'))
 import pg_store as store
+import local_auth
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s [%(levelname)s] %(message)s')
 SERVICE_ACCOUNT = os.environ.get('FIREBASE_SERVICE_ACCOUNT', str(Path(__file__).with_name('serviceAccountKey.json')))
 if not Path(SERVICE_ACCOUNT).is_absolute():
     SERVICE_ACCOUNT = str(Path(__file__).with_name(SERVICE_ACCOUNT))
-if not Path(SERVICE_ACCOUNT).is_file():
-    raise SystemExit('Falta Firebase serviceAccountKey.json para comprobar inicio de sesión Google')
-if not firebase_admin._apps:
-    firebase_admin.initialize_app(credentials.Certificate(SERVICE_ACCOUNT))
+if not local_auth.LOCAL_AUTH:
+    if not Path(SERVICE_ACCOUNT).is_file():
+        raise SystemExit('Falta Firebase serviceAccountKey.json para comprobar inicio de sesión Google')
+    if not firebase_admin._apps:
+        firebase_admin.initialize_app(credentials.Certificate(SERVICE_ACCOUNT))
 app = Flask(__name__)
 ORIGINS = [x.strip() for x in os.environ.get('KIOSK_ALLOWED_ORIGINS', 'http://localhost:9002,http://127.0.0.1:9002').split(',') if x.strip()]
-CORS(app, resources={r'/api/*':{'origins': ORIGINS}})
+CORS(app, resources={r'/api/*':{'origins': list(local_auth.LOCAL_ORIGINS) if local_auth.LOCAL_AUTH else ORIGINS}},
+     supports_credentials=local_auth.LOCAL_AUTH)
 
 
 def principal(required='staff'):
-    header = request.headers.get('Authorization', '')
-    if not header.startswith('Bearer '):
-        return None, ('Inicia sesión con Google',401)
     try:
-        identity = auth.verify_id_token(header[7:], check_revoked=True)
-        profile = store.profile(identity['uid'])
+        if local_auth.LOCAL_AUTH:
+            person = local_auth.local_identity()
+            if not person:
+                return None, ('Inicia sesión en el equipo del plantel',401)
+            identity, profile = person
+        else:
+            header = request.headers.get('Authorization', '')
+            if not header.startswith('Bearer '):
+                return None, ('Inicia sesión con Google',401)
+            identity = auth.verify_id_token(header[7:], check_revoked=True)
+            profile = store.profile(identity['uid'])
     except Exception:
         logging.exception('Error de autenticación o PostgreSQL')
         return None, ('No se pudo verificar la sesión o base de datos',503)
@@ -83,10 +92,43 @@ def health():
 def me():
     person, error = denied('login')
     if error:return error
-    _, profile = person
+    identity, profile = person
     allowed = profile.get('schoolId')==store.SCHOOL_ID and profile.get('active') is True
     return jsonify({'role':profile.get('role') if allowed else None,
-                    'schoolId':store.SCHOOL_ID})
+                    'schoolId':store.SCHOOL_ID, 'uid':identity['uid'], 'allowed':allowed,
+                    'email':identity.get('email')})
+
+
+@app.post('/api/local-session')
+def local_login():
+    if not local_auth.LOCAL_AUTH or not local_auth.from_local_web():
+        return jsonify({'error':'Acceso local no disponible en esta dirección'}),403
+    if not local_auth.allow_attempt():
+        return jsonify({'error':'Demasiados intentos. Espera un minuto.'}),429
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify({'error':'Solicitud no válida'}),400
+    username, password = body.get('username'), body.get('password')
+    if not isinstance(username, str) or not isinstance(password, str) or len(username)>128 or len(password)>128:
+        return jsonify({'error':'Solicitud no válida'}),400
+    token = local_auth.login(username.strip().lower(), password)
+    if not token:
+        return jsonify({'error':'Usuario o contraseña incorrectos'}),401
+    response = jsonify({'success':True})
+    response.set_cookie(local_auth.COOKIE_NAME, token, max_age=local_auth.SESSION_SECONDS,
+                        httponly=True, samesite='Strict', secure=bool(local_auth.LAN_ORIGIN) or request.is_secure)
+    return response
+
+
+@app.delete('/api/local-session')
+def local_logout():
+    if not local_auth.LOCAL_AUTH or not local_auth.from_local_web():
+        return jsonify({'error':'Acceso local no disponible en esta dirección'}),403
+    local_auth.logout()
+    response = jsonify({'success':True})
+    response.delete_cookie(local_auth.COOKIE_NAME, httponly=True, samesite='Strict',
+                           secure=bool(local_auth.LAN_ORIGIN) or request.is_secure)
+    return response
 
 
 @app.route('/api/students',methods=['GET','POST'])
@@ -174,6 +216,33 @@ def attendance():
         return jsonify({'error':str(exc)}),409
 
 
+@app.route('/api/school-calendar', methods=['GET','PUT'])
+def school_calendar():
+    _,error=denied('admin' if request.method=='PUT' else 'staff')
+    if error:return error
+    today = datetime.now(store.LOCAL_TZ).date().isoformat()
+    month = request.args.get('month', today[:7])
+    if not re.fullmatch(r'\d{4}-\d{2}', month):
+        raise ValueError('El mes debe tener el formato AAAA-MM.')
+    date.fromisoformat(month + '-01')
+    key = 'calendar:' + month
+    if request.method == 'PUT':
+        body = request.get_json(silent=True)
+        days = body.get('days') if isinstance(body, dict) else None
+        if not isinstance(days, list) or len(days) > 31:
+            raise ValueError('Envía hasta 31 fechas lectivas del mes seleccionado.')
+        for day in days:
+            if not isinstance(day, str) or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', day) or day[:7] != month:
+                raise ValueError('Todas las fechas deben corresponder al mes seleccionado.')
+            date.fromisoformat(day)
+        store.set_settings({'days': sorted(set(days))}, key)
+    calendar = store.get_setting(key)
+    settings = store.get_settings()
+    return jsonify({'month':month, 'days':calendar['days'] if calendar else None, 'today':today,
+                    'timezone':store.LOCAL_TZ.key, 'entryTime':settings.get('entryTime') or '07:00',
+                    'lateGraceMinutes':settings.get('lateGraceMinutes',15)})
+
+
 
 @app.route('/api/attendance/batch',methods=['POST'])
 def attendance_batch():
@@ -210,8 +279,14 @@ def settings():
     _,error=denied('admin')
     if error:return error
     if request.method=='GET':return jsonify({'settings':store.get_settings()})
-    data=request.get_json(silent=True) or {}
-    allowed={key:data[key] for key in ('schoolName','entryTime','exitTime','mailFromName') if key in data}
+    data=request.get_json(silent=True)
+    if not isinstance(data, dict):raise ValueError('Configuración inválida.')
+    allowed={key:data[key] for key in ('schoolName','entryTime','exitTime','mailFromName','lateGraceMinutes') if key in data}
+    for key in ('entryTime','exitTime'):
+        if key in allowed and (not isinstance(allowed[key], str) or not re.fullmatch(r'(?:[01]\d|2[0-3]):[0-5]\d', allowed[key])):
+            raise ValueError('Selecciona un horario válido.')
+    if 'lateGraceMinutes' in allowed and (type(allowed['lateGraceMinutes']) is not int or not 0 <= allowed['lateGraceMinutes'] <= 120):
+        raise ValueError('La tolerancia debe ser de 0 a 120 minutos.')
     store.set_settings(allowed)
     return jsonify({'success':True})
 
@@ -220,6 +295,8 @@ def settings():
 def users():
     _,error=denied('admin')
     if error:return error
+    if local_auth.LOCAL_AUTH:
+        return jsonify({'error':'Crea o actualiza las cuentas desde la herramienta de usuarios locales.'}),409
     data=request.get_json(silent=True) or {}
     uid=str(data.get('uid','')).strip(); role=str(data.get('role','')).strip()
     if not uid or len(uid)>256:raise ValueError('UID inválido')
@@ -229,29 +306,11 @@ def users():
     return jsonify({'success':True})
 
 
-def email_worker():
-    from mailer import email_tutor
-    while True:
-        try:
-            with store.connection() as con:
-                emails=con.execute("""SELECT e.id,e.recipient,e.student_name,e.kind FROM email_outbox e
-                  JOIN attendance a ON a.id=e.id
-                  WHERE e.status='pending' AND e.attempts<5 AND a.voided=false
-                  ORDER BY e.created_at LIMIT 20""").fetchall()
-            for email in emails:
-                ok=email_tutor(email['recipient'],email['student_name'],email['kind'])
-                with store.transaction() as con:
-                    con.execute("""UPDATE email_outbox SET attempts=attempts+1,
-                      status=CASE WHEN %s THEN 'sent' WHEN attempts+1 >= 5 THEN 'failed' ELSE 'pending' END
-                      WHERE id=%s AND status='pending'""",(ok,email['id']))
-        except Exception:
-            logging.exception('Error en cola de correos')
-        time.sleep(10)
-
-
 if __name__=='__main__':
+    from email_queue import email_worker
     with store.connection() as db:
         db.execute('SELECT 1')
     threading.Thread(target=email_worker,name='postgres-mail-worker',daemon=True).start()
-    app.run(host=os.environ.get('DATA_API_HOST','127.0.0.1'),port=int(os.environ.get('DATA_API_PORT','5050')),
+    app.run(host='127.0.0.1' if local_auth.LOCAL_AUTH else os.environ.get('DATA_API_HOST','127.0.0.1'),
+            port=int(os.environ.get('DATA_API_PORT','5050')),
             debug=False,use_reloader=False)

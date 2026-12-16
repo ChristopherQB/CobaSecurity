@@ -1,0 +1,2 @@
+# El directorio docs también contiene el backend y las pruebas de Python.
+docs/**/*.py -linguist-documentation

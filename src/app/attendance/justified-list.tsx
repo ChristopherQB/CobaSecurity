@@ -13,6 +13,8 @@ import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { Badge } from '@/components/ui/badge';
 import { FileText } from 'lucide-react';
+import { useTodayAttendance } from '@/components/data/today-attendance-provider';
+import { schoolTime } from '@/lib/attendance-report';
 
 interface JustifiedListProps {
   date: Date;
@@ -41,6 +43,7 @@ export default function JustifiedList({
   date,
   justifiedRecords,
 }: JustifiedListProps) {
+  const { timezone } = useTodayAttendance();
   return (
     <>
       <CardHeader>
@@ -73,7 +76,7 @@ export default function JustifiedList({
                       </p>
                       <Badge variant={badgeProps.variant} className="capitalize">
                         {badgeProps.text}
-                        {item.type !== 'justificacion' && ` @ ${format(item.timestamp, 'p', { locale: es })}`}
+                        {item.type !== 'justificacion' && ` @ ${schoolTime(item.timestamp, timezone)}`}
                       </Badge>
                     </div>
                     {item.reason && (

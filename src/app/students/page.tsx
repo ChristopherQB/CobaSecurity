@@ -13,9 +13,8 @@ import { EnrollFingerprintDialog } from './enroll-fingerprint-dialog';
 import { PageHeader } from '@/components/page-header';
 import { useStudents } from '@/components/data/students-provider';
 import { useRole } from '@/components/auth/use-role';
-import { useAuth } from '@/firebase';
 import { useToast } from '@/hooks/use-toast';
-import { dataApi } from '@/lib/api';
+import { dataApi, kioskApi } from '@/lib/api';
 import { SCHOOL_ID } from '@/lib/school';
 import type { Student } from '@/lib/types';
 
@@ -23,7 +22,6 @@ type StudentFormValues = Parameters<typeof StudentForm>[0]['onSubmit'] extends (
 const initialComunidades=['CHICBUL','PLAN DE AYALA','JOBAL','CHECKOBUL'];
 
 export default function StudentsPage() {
-  const auth=useAuth();
   const {students,loading,refreshStudents}=useStudents();
   const {isAdmin}=useRole();
   const {toast}=useToast();
@@ -68,12 +66,8 @@ export default function StudentsPage() {
   const handleRemoveFingerprint=async(student:Student)=>{
     if(!isAdmin||!confirm(`¿Borrar la plantilla biométrica de ${student.nombre}? Sus asistencias históricas se conservarán.`))return;
     try{
-      const token=await auth.currentUser?.getIdToken();if(!token)throw new Error('Inicia sesión de nuevo');
-      const url=(process.env.NEXT_PUBLIC_KIOSK_URL||'http://127.0.0.1:5000').replace(/\/+$/,'');
-      const response=await fetch(`${url}/api/remove-fingerprint`,{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},
+      await kioskApi('remove-fingerprint',{method:'POST',
         body:JSON.stringify({schoolId:SCHOOL_ID,studentId:student.id})});
-      const result=await response.json();
-      if(!response.ok||result.success!==true)throw new Error(result.error||'No se confirmó el borrado del sensor');
       await refresh();
       toast({title:'Huella eliminada del lector y PostgreSQL',description:'Ahora puedes registrar nuevamente el mismo dedo.'});
     }catch(e){toast({variant:'destructive',title:'La huella NO fue eliminada',description:e instanceof Error?e.message:'Error'});}

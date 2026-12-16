@@ -66,6 +66,22 @@ CREATE TABLE IF NOT EXISTS email_outbox (
  id TEXT PRIMARY KEY, recipient TEXT NOT NULL, student_name TEXT NOT NULL,
  kind TEXT NOT NULL, attempts INT NOT NULL DEFAULT 0,
  status TEXT NOT NULL DEFAULT 'pending', created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
- last_error TEXT
+ last_error TEXT,
+ next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+ claim_id UUID,
+ claim_until TIMESTAMPTZ
 );
+CREATE INDEX IF NOT EXISTS idx_email_outbox_pending ON email_outbox(next_attempt_at, created_at) WHERE status='pending';
+CREATE INDEX IF NOT EXISTS idx_email_outbox_sending ON email_outbox(claim_until) WHERE status='sending';
+CREATE TABLE IF NOT EXISTS local_accounts (
+ uid TEXT PRIMARY KEY REFERENCES users(uid) ON DELETE CASCADE,
+ username TEXT NOT NULL UNIQUE,
+ password_hash TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS local_sessions (
+ token_hash TEXT PRIMARY KEY,
+ uid TEXT NOT NULL REFERENCES local_accounts(uid) ON DELETE CASCADE,
+ expires_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_local_sessions_expiry ON local_sessions(expires_at);
 -- Restricciones de acceso: nunca publicar esta base ni utilizar un usuario superadministrador en la app.

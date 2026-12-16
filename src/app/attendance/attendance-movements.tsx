@@ -8,6 +8,8 @@ import { Button } from '@/components/ui/button';
 import { CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { useToast } from '@/hooks/use-toast';
+import { useTodayAttendance } from '@/components/data/today-attendance-provider';
+import { calendarDate, movementDay, schoolTime } from '@/lib/attendance-report';
 
 type Props = {
   records: Attendance[];
@@ -16,6 +18,7 @@ type Props = {
 };
 
 export function AttendanceMovements({ records, isAdmin, onVoid }: Props) {
+  const { timezone } = useTodayAttendance();
   const { toast } = useToast();
   const [editing, setEditing] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
@@ -45,9 +48,9 @@ export function AttendanceMovements({ records, isAdmin, onVoid }: Props) {
       {!sorted.length && <p className="text-sm text-muted-foreground">Sin movimientos para este día.</p>}
       {sorted.map(record => <div key={record.id} className="rounded-xl border p-3 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div><p className="font-medium">{record.studentName || 'Alumno'}</p><p className="text-xs text-muted-foreground">{format(record.timestamp, 'd MMM yyyy, HH:mm:ss', { locale: es })}</p></div>
+          <div><p className="font-medium">{record.studentName || 'Alumno'}</p><p className="text-xs text-muted-foreground">{format(calendarDate(movementDay(record, timezone)), 'd MMM yyyy', { locale: es })}, {schoolTime(record.timestamp, timezone, true)}</p></div>
           <div className="flex gap-2 items-center">
-            <Badge variant={record.type === 'salida' ? 'destructive' : 'secondary'}>{record.type === 'salida' ? 'Salida' : 'Entrada'}</Badge>
+            <Badge variant={record.type === 'salida' ? 'destructive' : 'secondary'} className="capitalize">{record.type === 'justificacion' ? 'Justificación' : record.type}</Badge>
             {record.voided ? <Badge variant="outline">Anulado</Badge> : isAdmin && <Button size="sm" variant="outline" disabled={busy} onClick={() => setEditing(editing === record.id ? null : record.id)}>Corregir</Button>}
           </div>
         </div>

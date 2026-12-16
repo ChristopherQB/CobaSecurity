@@ -8,7 +8,7 @@ import AttendanceCalendar from './attendance-calendar';
 import DailyAttendanceList from './daily-attendance-list';
 import DailyAbsenceList from './daily-absence-list';
 import JustifiedList from './justified-list';
-import { isSameDay, format, startOfMonth, endOfMonth, addMonths, startOfDay, addDays } from 'date-fns';
+import { isSameDay, format } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { Card } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -23,23 +23,26 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { useToast } from '@/hooks/use-toast';
 import { dataApi, toAttendance } from '@/lib/api';
-import type * as XLSX from 'xlsx';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useRole } from '@/components/auth/use-role';
 import { AttendanceMovements } from './attendance-movements';
+import { attendanceSummary, calendarDate, movementDay, schoolTime, type SchoolCalendar } from '@/lib/attendance-report';
+
+const NO_RECORDS: Attendance[] = [];
 
 export default function AttendancePage() {
   const { isAdmin, user } = useRole();
   const { toast } = useToast();
 
-  const [historicalAttendance, setHistoricalAttendance] = React.useState<Attendance[]>([]);
-  const { attendance: todayAttendance, day: currentDay } = useTodayAttendance();
+  const [historical, setHistorical] = React.useState<{ day: string; records: Attendance[] } | null>(null);
+  const { attendance: todayAttendance, day: currentDay, timezone, available } = useTodayAttendance();
   const { students: allStudents, loading, refreshStudents } = useStudents();
-  const [selectedDate, setSelectedDate] = React.useState<Date>();
-
-  React.useEffect(() => {
-    setSelectedDate(new Date());
-  }, []);
+  const [chosenDate, setSelectedDate] = React.useState<Date>();
+  const selectedDate = chosenDate ?? currentDay;
+  const selectedDay = format(selectedDate, 'yyyy-MM-dd');
+  const selectedMonth = selectedDay.slice(0, 7);
+  const [calendar, setCalendar] = React.useState<SchoolCalendar | null>(null);
+  const hasSchoolDay = calendar?.month === selectedMonth && calendar.today >= selectedDay && calendar.days?.includes(selectedDay);
 
   const fetchData = React.useCallback(async () => {
     try {
@@ -52,20 +55,28 @@ export default function AttendancePage() {
   }, [refreshStudents, toast]);
 
   const isViewingToday = !!selectedDate && isSameDay(selectedDate, currentDay);
-  const attendanceData = isViewingToday ? todayAttendance : historicalAttendance;
+  const attendanceData = isViewingToday ? todayAttendance : historical?.day === selectedDay ? historical.records : NO_RECORDS;
+  const attendanceLoaded = isViewingToday ? available : historical?.day === selectedDay;
 
   const [historicalRevision, setHistoricalRevision] = React.useState(0);
   React.useEffect(() => {
-    if (!selectedDate || isViewingToday) return;
+    if (isViewingToday) return;
     let active = true;
-    setHistoricalAttendance([]);
-    const date = format(selectedDate, 'yyyy-MM-dd');
-    void dataApi<{attendance: any[]}>(`attendance?date=${encodeURIComponent(date)}`)
-      .then(result => {if(active)setHistoricalAttendance(result.attendance.map(toAttendance));})
+    setHistorical(null);
+    void dataApi<{attendance: any[]}>(`attendance?date=${encodeURIComponent(selectedDay)}`)
+      .then(result => {if(active)setHistorical({day:selectedDay,records:result.attendance.map(toAttendance)});})
       .catch(error => {if(active)toast({variant:'destructive',title:'No se pudo cargar la asistencia',
         description:error instanceof Error?error.message:'Error de conexión'});});
     return () => { active = false; };
-  }, [toast, selectedDate?.toDateString(), isViewingToday, historicalRevision]);
+  }, [toast, selectedDay, isViewingToday, historicalRevision]);
+
+  React.useEffect(() => {
+    let active = true;
+    void dataApi<SchoolCalendar>(`school-calendar?month=${selectedMonth}`).then(result => {
+      if (active) setCalendar(result);
+    }).catch(() => { if (active) setCalendar(null); });
+    return () => { active = false; };
+  }, [selectedMonth, currentDay]);
 
   const {refreshAttendance} = useTodayAttendance();
   const voidAttendance = async (record: Attendance, reason: string) => {
@@ -81,7 +92,7 @@ export default function AttendancePage() {
   const processedAttendance = React.useMemo(() => {
     if (!attendanceData || !allStudents || !selectedDate) return [];
     const attendanceForSelectedDay = attendanceData.filter((a) =>
-      !a.voided && isSameDay(a.timestamp, selectedDate)
+      !a.voided && movementDay(a, timezone) === selectedDay
     );
     const studentsById = new Map(allStudents.map((s) => [s.id, s]));
     const attendanceByStudent = new Map<
@@ -126,29 +137,29 @@ export default function AttendancePage() {
 
     result.sort((a, b) => a.studentName.localeCompare(b.studentName));
     return result;
-  }, [attendanceData, allStudents, selectedDate]);
+  }, [attendanceData, allStudents, selectedDay, timezone]);
 
   const absentStudents = React.useMemo(() => {
-    if (!allStudents || !selectedDate) return [];
+    if (!hasSchoolDay || !attendanceLoaded) return [];
     const presentStudentIds = new Set(
-      processedAttendance.map((a) => a.studentId)
+      processedAttendance.filter(a => a.entrada).map((a) => a.studentId)
     );
     return allStudents
       .filter((student) => student.id && !presentStudentIds.has(student.id))
       .sort((a, b) => a.nombre.localeCompare(b.nombre));
-  }, [allStudents, processedAttendance, selectedDate]);
+  }, [allStudents, processedAttendance, hasSchoolDay, attendanceLoaded]);
 
   const justifiedRecords = React.useMemo(() => {
     if (!attendanceData || !selectedDate) return [];
     return attendanceData
-      .filter((a) => !a.voided && a.isManual && isSameDay(a.timestamp, selectedDate))
+      .filter((a) => !a.voided && a.isManual && movementDay(a, timezone) === selectedDay)
       .sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
-  }, [attendanceData, selectedDate]);
+  }, [attendanceData, selectedDay, timezone]);
 
   const daysWithAttendance = React.useMemo(() => {
-    if (!attendanceData) return new Set();
-    return new Set(attendanceData.filter(a => !a.voided).map((a) => a.timestamp.toDateString()));
-  }, [attendanceData]);
+    if (!attendanceData) return new Set<string>();
+    return new Set(attendanceData.filter(a => !a.voided).map(a => movementDay(a, timezone)));
+  }, [attendanceData, timezone]);
 
   const handleExport = async (exportType: 'day' | 'month' | 'absent_day') => {
     if (!allStudents || !attendanceData || !selectedDate) {
@@ -165,6 +176,7 @@ export default function AttendancePage() {
     let dateForFilename: string;
 
     if (exportType === 'absent_day') {
+      if (!hasSchoolDay || !attendanceLoaded) return;
       const dataToExport = absentStudents;
       dateForFilename = format(selectedDate, 'yyyy-MM-dd');
 
@@ -248,10 +260,10 @@ export default function AttendancePage() {
           const json_data = groupData.map((item) => ({
             Alumno: item.studentName,
             Entrada: item.entrada
-              ? format(item.entrada, 'p', { locale: es })
+              ? schoolTime(item.entrada, timezone)
               : 'Sin registro',
             Salida: item.salida
-              ? format(item.salida, 'p', { locale: es })
+              ? schoolTime(item.salida, timezone)
               : 'Sin registro',
           }));
 
@@ -262,15 +274,18 @@ export default function AttendancePage() {
       XLSX.writeFile(wb, `asistencia_diaria_${dateForFilename}.xlsx`);
     } else {
       // 'month' export
-      const monthStart = startOfMonth(selectedDate);
-      const monthEnd = endOfMonth(selectedDate);
-      dateForFilename = format(monthStart, 'yyyy-MM');
+      dateForFilename = selectedMonth;
 
       // Solo al elegir "Exportar Reporte Mensual" se consulta el mes completo.
       // Abrir el calendario o moverse entre días NUNCA descarga el mes.
       let attendanceForMonth: Attendance[];
+      let reportCalendar: SchoolCalendar;
       try {
-        const result = await dataApi<{attendance:any[]}>(`attendance?month=${format(monthStart,'yyyy-MM')}`);
+        const [result, configuration] = await Promise.all([
+          dataApi<{attendance:any[]}>(`attendance?month=${selectedMonth}`),
+          dataApi<SchoolCalendar>(`school-calendar?month=${selectedMonth}`),
+        ]);
+        reportCalendar = configuration;
         attendanceForMonth = result.attendance.map(toAttendance).filter(a => !a.voided);
       } catch (err) {
         toast({ variant:'destructive', title:'No se pudo exportar el mes',
@@ -278,74 +293,36 @@ export default function AttendancePage() {
         return;
       }
 
-      if (attendanceForMonth.length === 0) {
-        toast({
-          variant: 'destructive',
-          title: 'No hay datos para exportar',
-          description: `No se encontraron registros para el mes seleccionado.`,
-        });
-        return;
-      }
-
       const wb = XLSX.utils.book_new();
 
       // --- START: Summary Sheet Logic ---
-      const schoolDaysInMonth = new Set(
-        attendanceForMonth.map((a) => a.timestamp.toDateString())
-      );
-      const totalSchoolDays = schoolDaysInMonth.size;
-
       const studentSummaryData = allStudents
         .map((student) => {
           if (!student.id) return null;
           const studentAttendanceInMonth = attendanceForMonth.filter(
             (a) => a.studentId === student.id
           );
-          const attendedDays = new Set(
-            studentAttendanceInMonth
-              .filter((a) => a.type === 'entrada')
-              .map((a) => a.timestamp.toDateString())
-          );
-
-          let lateEntries = 0;
-          const lateEntryThresholdMinutes = 15; // After 8:15 AM is late
-
-          studentAttendanceInMonth.forEach((a) => {
-            if (a.type === 'entrada') {
-              if (
-                a.timestamp.getHours() > 8 ||
-                (a.timestamp.getHours() === 8 &&
-                  a.timestamp.getMinutes() > lateEntryThresholdMinutes)
-              ) {
-                lateEntries++;
-              }
-            }
-          });
-
-          const daysAttended = attendedDays.size;
-          const absences = totalSchoolDays - daysAttended;
-          const attendancePercentage =
-            totalSchoolDays > 0 ? (daysAttended / totalSchoolDays) * 100 : 0;
+          const summary = attendanceSummary(studentAttendanceInMonth, reportCalendar);
 
           return {
             Alumno: student.nombre,
             Grupo: student.grupo,
             Comunidad: student.comunidad,
-            'Días Asistidos': daysAttended,
-            Ausencias: absences,
-            '% Asistencia': attendancePercentage, // Kept as number for calculations
-            'Entradas Tardías': lateEntries,
+            'Días lectivos': summary.scheduledDays ?? 'Sin calendario',
+            'Días Asistidos': summary.presentDays,
+            Ausencias: summary.absences ?? 'Sin calendario',
+            '% Asistencia': summary.percentage,
+            'Entradas Tardías': summary.lateDays,
           };
         })
-        .filter((s) => s !== null) as NonNullable<
-        typeof studentSummaryData[0]
-      >[];
+        .filter((s) => s !== null);
 
       const groupAvgAttendance: Record<
         string,
         { total: number; count: number }
       > = {};
       studentSummaryData.forEach((s) => {
+        if (s['% Asistencia'] === null) return;
         if (!groupAvgAttendance[s.Grupo]) {
           groupAvgAttendance[s.Grupo] = { total: 0, count: 0 };
         }
@@ -365,8 +342,8 @@ export default function AttendancePage() {
       const studentSummaryJson = studentSummaryData
         .map((s) => ({
           ...s,
-          '% Asistencia': `${s['% Asistencia'].toFixed(1)}%`,
-          'Requiere Atención': s['% Asistencia'] < 80 ? 'Sí' : 'No',
+          '% Asistencia': s['% Asistencia'] === null ? 'No calculable' : `${s['% Asistencia'].toFixed(1)}%`,
+          'Requiere Atención': s['% Asistencia'] === null ? '—' : s['% Asistencia'] < 80 ? 'Sí' : 'No',
         }))
         .sort(
           (a, b) =>
@@ -393,8 +370,8 @@ export default function AttendancePage() {
       >();
 
       for (const item of attendanceForMonth) {
-        if (!item.studentId) continue;
-        const dayString = item.timestamp.toDateString();
+        if (!item.studentId || (item.type !== 'entrada' && item.type !== 'salida')) continue;
+        const dayString = movementDay(item, reportCalendar.timezone);
         if (!monthlyData.has(dayString)) {
           monthlyData.set(dayString, new Map());
         }
@@ -425,7 +402,7 @@ export default function AttendancePage() {
           const student = studentsById.get(studentId);
           if (student) {
             flatMonthData.push({
-              date: new Date(dayString),
+              date: calendarDate(dayString),
               studentId: student.id,
               studentName: student.nombre,
               grupo: student.grupo,
@@ -459,10 +436,10 @@ export default function AttendancePage() {
               : '',
             Alumno: item.studentName,
             Entrada: item.entrada
-              ? format(item.entrada, 'p', { locale: es })
+              ? schoolTime(item.entrada, reportCalendar.timezone)
               : 'Sin registro',
             Salida: item.salida
-              ? format(item.salida, 'p', { locale: es })
+              ? schoolTime(item.salida, reportCalendar.timezone)
               : 'Sin registro',
           }));
 
@@ -563,7 +540,7 @@ export default function AttendancePage() {
               <DropdownMenuItem onClick={() => handleExport('day')}>
                 Exportar Asistencia del Día
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => handleExport('absent_day')}>
+              <DropdownMenuItem disabled={!hasSchoolDay || !attendanceLoaded} onClick={() => handleExport('absent_day')}>
                 Exportar Ausentes del Día
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => handleExport('month')}>
@@ -578,6 +555,7 @@ export default function AttendancePage() {
           <div className="md:col-span-1 md:border-r">
             <AttendanceCalendar
               selectedDate={selectedDate}
+              today={currentDay}
               onDateChange={setSelectedDate}
               daysWithAttendance={daysWithAttendance}
             />
@@ -588,13 +566,13 @@ export default function AttendancePage() {
               <div className="p-6 pb-0">
                 <TabsList className="grid w-full grid-cols-4">
                   <TabsTrigger value="presentes">
-                    Presentes ({processedAttendance.length})
+                    Presentes ({processedAttendance.filter(item => item.entrada).length})
                   </TabsTrigger>
                   <TabsTrigger value="ausentes">
-                    Ausentes ({absentStudents.length})
+                    Ausentes {hasSchoolDay && attendanceLoaded ? `(${absentStudents.length})` : ''}
                   </TabsTrigger>
                   <TabsTrigger value="movimientos">
-                    Movimientos ({attendanceData.filter(a => selectedDate && isSameDay(a.timestamp, selectedDate)).length})
+                    Movimientos ({attendanceData.filter(a => movementDay(a, timezone) === selectedDay).length})
                   </TabsTrigger>
                   <TabsTrigger value="manuales">
                     Manuales ({justifiedRecords.length})
@@ -604,17 +582,17 @@ export default function AttendancePage() {
               <TabsContent value="presentes">
                 <DailyAttendanceList
                   date={selectedDate}
-                  processedAttendance={processedAttendance}
+                  processedAttendance={processedAttendance.filter(item => item.entrada)}
                 />
               </TabsContent>
               <TabsContent value="ausentes">
-                <DailyAbsenceList
+                {hasSchoolDay && attendanceLoaded ? <DailyAbsenceList
                   date={selectedDate}
                   absentStudents={absentStudents}
-                />
+                /> : <p className="p-6 text-sm text-muted-foreground">{!hasSchoolDay ? 'Las ausencias se calculan para días lectivos configurados hasta hoy.' : 'La asistencia de este día todavía no está disponible.'}</p>}
               </TabsContent>
               <TabsContent value="movimientos">
-                <AttendanceMovements records={attendanceData.filter(a => selectedDate && isSameDay(a.timestamp, selectedDate) && allStudents.some(s => s.id === a.studentId))} isAdmin={isAdmin} onVoid={voidAttendance} />
+                <AttendanceMovements records={attendanceData.filter(a => movementDay(a, timezone) === selectedDay)} isAdmin={isAdmin} onVoid={voidAttendance} />
               </TabsContent>
               <TabsContent value="manuales">
                 <JustifiedList

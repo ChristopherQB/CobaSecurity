@@ -2,12 +2,16 @@
 import {
   GoogleAuthProvider,
   signInWithPopup,
-  User,
 } from 'firebase/auth';
+import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useAuth } from '@/firebase';
+import { useLocalSession } from '@/components/auth/local-session';
+import { LOCAL_AUTH } from '@/lib/auth-mode';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 
 function GoogleIcon(props: React.SVGProps<SVGSVGElement>) {
     return (
@@ -39,6 +43,41 @@ function GoogleIcon(props: React.SVGProps<SVGSVGElement>) {
 }
 
 export default function LoginPage() {
+  return LOCAL_AUTH ? <LocalLogin /> : <GoogleLogin />;
+}
+
+function LocalLogin() {
+  const local = useLocalSession();
+  const router = useRouter();
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!local || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await local.login(username, password);
+      router.push('/');
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'No se pudo iniciar la sesión local.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <LoginCard><form onSubmit={submit} className="space-y-4">
+    <div className="space-y-2"><Label htmlFor="username">Usuario local</Label><Input id="username" autoComplete="username" required value={username} onChange={event => setUsername(event.target.value)} /></div>
+    <div className="space-y-2"><Label htmlFor="password">Contraseña</Label><Input id="password" autoComplete="current-password" type="password" required value={password} onChange={event => setPassword(event.target.value)} /></div>
+    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+    <Button className="w-full" disabled={busy} type="submit">{busy ? 'Verificando…' : 'Iniciar sesión local'}</Button>
+  </form></LoginCard>;
+}
+
+function GoogleLogin() {
   const auth = useAuth();
   const router = useRouter();
 
@@ -52,6 +91,12 @@ export default function LoginPage() {
     }
   };
 
+  return <LoginCard><Button onClick={handleSignIn} className="h-12 w-full rounded-xl font-semibold">
+    <GoogleIcon className="mr-3" /> Continuar con Google
+  </Button></LoginCard>;
+}
+
+function LoginCard({ children }: { children: React.ReactNode }) {
   return (
     <div className="cobacam-login-shell flex min-h-[calc(100vh-4rem)] items-center justify-center p-5">
       <Card className="cobacam-login-card w-full max-w-md overflow-hidden border-0">
@@ -64,9 +109,7 @@ export default function LoginPage() {
           <CardDescription>Control escolar y asistencia biométrica. Acceso exclusivo para personal autorizado.</CardDescription>
         </CardHeader>
         <CardContent className="pb-9 pt-3">
-          <Button onClick={handleSignIn} className="h-12 w-full rounded-xl font-semibold">
-            <GoogleIcon className="mr-3" /> Continuar con Google
-          </Button>
+          {children}
           <p className="mt-5 text-center text-xs text-muted-foreground">Plantel 10 Chicbul · Carmen, Campeche</p>
         </CardContent>
       </Card>

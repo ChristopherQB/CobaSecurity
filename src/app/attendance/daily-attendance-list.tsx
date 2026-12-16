@@ -11,6 +11,8 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import type { ProcessedAttendance } from '@/lib/types';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
+import { useTodayAttendance } from '@/components/data/today-attendance-provider';
+import { schoolTime } from '@/lib/attendance-report';
 
 interface DailyAttendanceListProps {
   date: Date;
@@ -21,6 +23,7 @@ export default function DailyAttendanceList({
   date,
   processedAttendance,
 }: DailyAttendanceListProps) {
+  const { timezone } = useTodayAttendance();
   return (
     <>
       <CardHeader>
@@ -60,7 +63,7 @@ export default function DailyAttendanceList({
                         <span>
                           Entrada:{' '}
                           <strong>
-                            {format(item.entrada, 'p', { locale: es })}
+                            {schoolTime(item.entrada, timezone)}
                           </strong>
                         </span>
                       </div>
@@ -76,7 +79,7 @@ export default function DailyAttendanceList({
                         <span>
                           Salida:{' '}
                           <strong>
-                            {format(item.salida, 'p', { locale: es })}
+                            {schoolTime(item.salida, timezone)}
                           </strong>
                         </span>
                       </div>

@@ -17,6 +17,7 @@ export type Attendance = {
   studentId: string;
   studentName: string; // Denormalized for easy display
   timestamp: Date;
+  localDate?: string;
   type: 'entrada' | 'salida' | 'justificacion' | 'permiso';
   isManual?: boolean;
   reason?: string;
@@ -32,6 +33,15 @@ export type ProcessedAttendance = {
   grupo: string;
   entrada: Date | null;
   salida: Date | null;
+};
+
+export type NotificationLog = {
+  id: string;
+  studentName: string;
+  eventType: 'entrada' | 'salida';
+  timestamp: Date;
+  status: 'success' | 'failed';
+  reason?: string;
 };
 
 export const AttendanceEmailInputSchema = z.object({

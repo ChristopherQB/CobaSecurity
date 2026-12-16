@@ -5,24 +5,19 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { Fingerprint } from 'lucide-react';
 import type { Student } from '@/lib/types';
 import { useToast } from '@/hooks/use-toast';
-import { useAuth } from '@/firebase';
+import { kioskApi } from '@/lib/api';
 import { SCHOOL_ID } from '@/lib/school';
 export function EnrollFingerprintDialog({ student, onClose }: {student: Student; onClose: ()=>void}) {
  const [waiting,setWaiting]=useState(false);
  const [status,setStatus]=useState('');
- const auth=useAuth(); const { toast }=useToast();
+ const { toast }=useToast();
  const enroll=async()=>{
-   const user=auth.currentUser;
-   if (!user) { toast({ variant:'destructive',title:'Inicia sesión' }); return; }
    setWaiting(true); setStatus('Coloca el mismo dedo cuatro veces y retíralo completamente entre capturas (máximo 90 segundos)…');
    try {
-     const token=await user.getIdToken();
-     const response=await fetch(`${(process.env.NEXT_PUBLIC_KIOSK_URL || 'http://127.0.0.1:5000').replace(/\/+$/, '')}/api/enroll`, {
-       method:'POST', headers:{'Content-Type':'application/json','Authorization':`Bearer ${token}`},
+     const result=await kioskApi<{ warning?: string }>('enroll', {
+       method:'POST',
        body:JSON.stringify({studentId:student.id,schoolId:SCHOOL_ID})
      });
-     const result=await response.json();
-     if (!response.ok || !result.success) throw new Error(result.error||'No fue posible registrar la huella');
      toast({title:'Huella guardada',description:result.warning || 'Cuatro capturas completadas. Se guardó una plantilla y se actualizó el lector.'});
      onClose();
    } catch(e:any){toast({variant:'destructive',title:'Error biométrico',description:e.message});}

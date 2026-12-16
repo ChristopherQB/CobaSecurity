@@ -1,14 +1,12 @@
-# ZENKAY V9 — Sistema de Entradas y Salidas
+# CobaSecurity · ZENKAY V9
 
-ZENKAY es un sistema de control de asistencia escolar que desarrollé para el **Colegio de Bachilleres del Estado de Campeche (COBACAM), Plantel 10 Chicbul**.
+ZENKAY es un sistema de asistencia escolar con registro biométrico y manual que desarrollé para el **Colegio de Bachilleres del Estado de Campeche (COBACAM), Plantel 10 Chicbul**.
 
-El proyecto surgió de la necesidad de llevar un mejor control de las entradas y salidas de los alumnos, evitando depender únicamente de registros en papel o listas de asistencia.
+**Backend:** Spring Boot para registros y anulaciones manuales individuales. Python y Flask para el lector ZKTeco ZK9500, la API de datos y las notificaciones. Ambas APIs comparten PostgreSQL. La interfaz usa Next.js y TypeScript.
 
-La idea fue desarrollar una aplicación que permitiera registrar movimientos mediante un lector de huellas digitales, consultar la información desde una interfaz web y enviar notificaciones a los tutores.
+[Arquitectura](#cómo-está-organizado) · [Arranque y pruebas en Java](attendance-java/README.md) · [Instalación en Windows](#instalación-en-windows) · [Modo sin Internet y correo SMTP](docs/OPERACION_LOCAL.md)
 
-Con el tiempo fui agregando funciones como el registro manual, la administración de alumnos, los reportes y el control de usuarios.
-
-Actualmente el proyecto se encuentra en su versión 9, en la que realicé la migración de los datos escolares de Firebase Firestore a PostgreSQL.
+El proyecto surgió para sustituir registros en papel. En la versión 9 migré los datos escolares de Firestore a PostgreSQL y conservé Firebase para la autenticación.
 
 ## ¿Qué hace el sistema?
 
@@ -90,8 +88,9 @@ El proyecto combina tecnologías de desarrollo web, backend, bases de datos y co
 | React 19 | Componentes de la interfaz |
 | TypeScript | Desarrollo del frontend |
 | Tailwind CSS | Estilos y diseño responsivo |
+| Java 21 y Spring Boot | API de asistencia manual individual con protección contra duplicados |
 | Python | Procesamiento y servicios del backend |
-| Flask | API para comunicar los componentes |
+| Flask | API de datos, validación de sesiones y servicio del lector |
 | PostgreSQL | Almacenamiento de datos escolares |
 | Firebase Authentication | Inicio de sesión con Google |
 | ZKTeco ZK9500 | Captura e identificación de huellas |
@@ -101,29 +100,19 @@ El proyecto combina tecnologías de desarrollo web, backend, bases de datos y co
 
 ## ¿Cómo está organizado?
 
-El sistema está dividido en tres partes principales.
+```mermaid
+flowchart LR
+    Web["Next.js · interfaz de asistencia"] -->|Consultas y operaciones por lote| Flask["Python y Flask · API de datos"]
+    Web -->|Registro manual individual si está habilitado| Java["Spring Boot · asistencia manual"]
+    Huella["Lector ZKTeco ZK9500"] --> Sensor["Python · servicio biométrico en Windows"]
+    Java -->|Verificación de sesión y rol| Flask
+    Flask --> Firebase["Firebase Authentication"]
+    Flask --> DB[("PostgreSQL")]
+    Sensor --> DB
+    Java --> DB
+```
 
-**1. Aplicación web**
-
-Es la interfaz que utiliza el personal de la escuela.
-
-Desde aquí se administran alumnos, asistencias, reportes, usuarios y funciones del lector biométrico.
-
-Está desarrollada con Next.js, React y TypeScript.
-
-**2. Backend en Python**
-
-Se encarga de procesar las solicitudes relacionadas con los datos y la comunicación con el lector biométrico.
-
-Utiliza Flask para exponer servicios HTTP y módulos específicos para trabajar con PostgreSQL y el dispositivo.
-
-**3. Base de datos PostgreSQL**
-
-Almacena la información de los alumnos, los usuarios, las huellas registradas y los movimientos de asistencia.
-
-En versiones anteriores utilicé Firestore. Posteriormente decidí migrar los datos escolares a PostgreSQL para tener mayor control sobre el almacenamiento y las consultas.
-
-Firebase se mantiene para la autenticación de usuarios.
+El servicio de Spring Boot se habilita por configuración. Registra cada solicitud con una clave que permite reintentar sin duplicar el movimiento ni la notificación. Las anulaciones conservan el motivo, el usuario y la fecha. Las pruebas de integración cubren los reintentos concurrentes y los permisos de anulación con PostgreSQL y autenticación simulada.
 
 ### Estructura del proyecto
 
@@ -133,6 +122,7 @@ Algunos de los archivos y directorios principales son:
 - `src/components/`: componentes reutilizables.
 - `src/firebase/`: configuración e integración con Firebase.
 - `src/lib/`: funciones y utilidades de la aplicación.
+- [`attendance-java/`](attendance-java/README.md): API Spring Boot y pruebas de integración de asistencia manual.
 - `docs/postgres_api.py`: API de datos en Python.
 - `docs/pg_store.py`: operaciones relacionadas con PostgreSQL.
 - `docs/enroll_gui.py`: funciones del servicio biométrico.
@@ -257,6 +247,8 @@ La instalación que se utiliza para trabajar con el lector sigue siendo la de Wi
 ## API y backend
 
 La comunicación entre la aplicación y los datos se realiza mediante servicios desarrollados en Python.
+
+La pantalla de asistencia manual también puede registrar y anular movimientos individuales con el [servicio de asistencia en Java](attendance-java/README.md). Esta opción comparte PostgreSQL con Flask y se activa mediante una variable del frontend.
 
 El archivo principal de la API de PostgreSQL es:
 

@@ -16,3 +16,4 @@ export const getFirebase=():FirebaseContextType=>{
 };
 export const useFirebaseApp=():FirebaseApp=>getFirebase().app;
 export const useAuth=():Auth=>getFirebase().auth;
+export const useOptionalAuth=()=>useContext(FirebaseContext)?.auth;

@@ -1,0 +1,28 @@
+@echo off
+setlocal
+cd /d "%~dp0"
+if not exist "docs\venv\Scripts\python.exe" (echo Ejecuta INSTALAR_WINDOWS.bat y configura docs\.env. & exit /b 1)
+if not exist "docs\.env" (echo Configura docs\.env con PostgreSQL local y aplica el esquema indicado en README. & exit /b 1)
+if not exist "node_modules\.bin\next.cmd" (echo Ejecuta npm ci con internet antes de usar este modo. & exit /b 1)
+set "ZENKAY_LOCAL_AUTH=1"
+set "ZENKAY_LAN_ORIGIN="
+set "NEXT_PUBLIC_LOCAL_AUTH=1"
+set "NEXT_PUBLIC_LAN_MODE=0"
+set "NEXT_TELEMETRY_DISABLED=1"
+set "NEXT_PUBLIC_DATA_API_URL=http://127.0.0.1:5050"
+set "NEXT_PUBLIC_KIOSK_URL=http://127.0.0.1:5000"
+set "DATA_API_PORT=5050"
+if /I "%~1"=="java" (
+    if not defined ATTENDANCE_JDBC_URL (echo Configura ATTENDANCE_JDBC_URL con la misma base que usa Flask. & exit /b 1)
+    if not defined ATTENDANCE_DB_USER (echo Configura ATTENDANCE_DB_USER. & exit /b 1)
+    if not exist "attendance-java\target\manual-attendance-0.1.0-SNAPSHOT.jar" (echo Compila Java con mvn -f attendance-java/pom.xml package. & exit /b 1)
+    where java.exe >nul 2>&1 || (echo Instala Java 21 antes de ejecutar este modo. & exit /b 1)
+    set "ATTENDANCE_AUTH_API=http://127.0.0.1:5050"
+    set "ATTENDANCE_PORT=5051"
+    set "NEXT_PUBLIC_MANUAL_ATTENDANCE_API_URL=http://127.0.0.1:5051"
+    start "ZENKAY - Asistencia manual Java" cmd /k "java -jar attendance-java\target\manual-attendance-0.1.0-SNAPSHOT.jar"
+)
+start "ZENKAY - PostgreSQL API local" /D "%~dp0docs" cmd /k "venv\Scripts\python.exe postgres_api.py"
+start "ZENKAY - Lector ZKFinger" /D "%~dp0docs" cmd /k "venv\Scripts\python.exe enroll_gui.py"
+echo Abre http://127.0.0.1:9002 cuando termine el arranque.
+call npm run dev -- --hostname 127.0.0.1

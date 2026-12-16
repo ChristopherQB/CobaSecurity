@@ -12,7 +12,6 @@ import {
   eachDayOfInterval,
   isSameMonth,
   isSameDay,
-  isToday,
 } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { Button } from '@/components/ui/button';
@@ -22,11 +21,12 @@ import { CardHeader, CardContent } from '@/components/ui/card';
 
 interface AttendanceCalendarProps {
   selectedDate: Date;
+  today: Date;
   onDateChange: (date: Date) => void;
   daysWithAttendance: Set<string>;
 }
 
-export default function AttendanceCalendar({ selectedDate, onDateChange, daysWithAttendance }: AttendanceCalendarProps) {
+export default function AttendanceCalendar({ selectedDate, today, onDateChange, daysWithAttendance }: AttendanceCalendarProps) {
   const [currentMonth, setCurrentMonth] = React.useState(startOfMonth(selectedDate));
 
   React.useEffect(() => {
@@ -41,7 +41,7 @@ export default function AttendanceCalendar({ selectedDate, onDateChange, daysWit
   const startDate = startOfWeek(monthStart, { locale: es });
   const endDate = endOfWeek(monthEnd, { locale: es });
   const days = eachDayOfInterval({ start: startDate, end: endDate });
-  const weekDays = ['D', 'L', 'M', 'X', 'J', 'V', 'S'];
+  const weekDays = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 
   return (
     <>
@@ -77,7 +77,7 @@ export default function AttendanceCalendar({ selectedDate, onDateChange, daysWit
                 onClick={() => onDateChange(day)}
                 className={cn(
                   'h-10 w-10 rounded-full flex items-center justify-center transition-colors',
-                  isToday(day) && !isSameDay(day, selectedDate) && 'bg-accent/50 text-accent-foreground',
+                  isSameDay(day, today) && !isSameDay(day, selectedDate) && 'bg-accent/50 text-accent-foreground',
                   isSameDay(day, selectedDate)
                     ? 'bg-primary text-primary-foreground shadow-md'
                     : 'hover:bg-accent hover:text-accent-foreground'
@@ -85,7 +85,7 @@ export default function AttendanceCalendar({ selectedDate, onDateChange, daysWit
               >
                 {format(day, 'd')}
               </button>
-              {daysWithAttendance.has(day.toDateString()) && (
+              {daysWithAttendance.has(format(day,'yyyy-MM-dd')) && (
                 <div className="absolute bottom-1.5 h-1.5 w-1.5 rounded-full bg-destructive" />
               )}
             </div>

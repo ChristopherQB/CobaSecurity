@@ -2,14 +2,9 @@
 import logging
 import uuid
 import os
-import smtplib
 import threading
 import time
 from datetime import datetime, timezone, timedelta
-from email.mime.multipart import MIMEMultipart
-from email.mime.text import MIMEText
-from email.utils import formataddr
-from html import escape as html_escape
 from pathlib import Path
 
 from flask import Flask, jsonify, request
@@ -32,30 +27,35 @@ if os.name == 'nt' and hasattr(os, 'add_dll_directory'):
 import clr  # noqa: F401
 from System import Array, Byte
 from pyzkfp import ZKFP2
-from biometric_cache import event_id_for
+from fingerprint_reader import ZkFingerReader
 import pg_store as store
+import local_auth
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s [%(levelname)s] %(message)s')
 SCHOOL_ID = os.environ.get('SCHOOL_ID', 'plantel-10-chicbul').strip()
 FIREBASE_CREDENTIALS = os.environ.get('FIREBASE_SERVICE_ACCOUNT', str(Path(__file__).with_name('serviceAccountKey.json')))
 # PostgreSQL local: inicio carga huellas una vez; luego solo cambios.
-ALLOWED_ORIGINS = [s.strip() for s in os.environ.get('KIOSK_ALLOWED_ORIGINS', 'http://localhost:9002,http://127.0.0.1:9002').split(',') if s.strip()]
+ALLOWED_ORIGINS = (list(local_auth.LOCAL_ORIGINS) if local_auth.LOCAL_AUTH else
+    [s.strip() for s in os.environ.get('KIOSK_ALLOWED_ORIGINS', 'http://localhost:9002,http://127.0.0.1:9002').split(',') if s.strip()])
 if not SCHOOL_ID or '/' in SCHOOL_ID:
     raise SystemExit('SCHOOL_ID inválido')
 if not Path(FIREBASE_CREDENTIALS).is_absolute():
     FIREBASE_CREDENTIALS = str(Path(__file__).with_name(FIREBASE_CREDENTIALS))
-if not Path(FIREBASE_CREDENTIALS).is_file():
-    raise SystemExit('Falta serviceAccountKey.json para Firebase Authentication')
-if not firebase_admin._apps:
-    firebase_admin.initialize_app(credentials.Certificate(FIREBASE_CREDENTIALS))
+if not local_auth.LOCAL_AUTH:
+    if not Path(FIREBASE_CREDENTIALS).is_file():
+        raise SystemExit('Falta serviceAccountKey.json para Firebase Authentication')
+    if not firebase_admin._apps:
+        firebase_admin.initialize_app(credentials.Certificate(FIREBASE_CREDENTIALS))
 # Fallar al iniciar si no hay PostgreSQL o falta la clave biométrica.
 store.cipher()
 with store.connection() as db_check:
     db_check.execute('SELECT 1')
 
 app = Flask(__name__)
-CORS(app, resources={r'/api/*': {'origins': ALLOWED_ORIGINS}}, supports_credentials=False)
+CORS(app, resources={r'/api/*': {'origins': ALLOWED_ORIGINS}}, supports_credentials=local_auth.LOCAL_AUTH)
 socketio = SocketIO(app, cors_allowed_origins=ALLOWED_ORIGINS, async_mode='threading')
+local_sockets = {}
+local_sockets_lock = threading.Lock()
 sensor_lock = threading.RLock()
 students_db = {}  # sensor_id -> {studentId, nombre, correo, template}
 attendance_mode = False
@@ -108,12 +108,18 @@ def authorized_profile(uid):
 
 
 def require_role(required='staff'):
-    header = request.headers.get('Authorization', '')
-    if not header.startswith('Bearer '):
-        return None, ('Se requiere inicio de sesión', 401)
     try:
-        identity = authorized_identity(header[7:])
-        profile = authorized_profile(identity['uid'])
+        if local_auth.LOCAL_AUTH:
+            person = local_auth.local_identity()
+            if not person:
+                return None, ('Se requiere sesión local', 401)
+            identity, profile = person
+        else:
+            header = request.headers.get('Authorization', '')
+            if not header.startswith('Bearer '):
+                return None, ('Se requiere inicio de sesión', 401)
+            identity = authorized_identity(header[7:])
+            profile = authorized_profile(identity['uid'])
         if profile.get('active') is not True or profile.get('schoolId') != SCHOOL_ID:
             return None, ('Cuenta sin acceso a este plantel', 403)
         if profile.get('role') not in ('admin', 'staff'):
@@ -155,11 +161,8 @@ def from_capture(result):
     return normalize_template(result)
 
 
-logging.info('Inicializando ZK9500...')
-zkfp = ZKFP2()
-zkfp.Init()
-zkfp.OpenDevice(0)
-logging.info('Sensor listo')
+reader = ZkFingerReader(ZKFP2, int(os.environ.get('ZKFINGER_DEVICE_INDEX', '0')))
+zkfp = reader.sdk
 
 
 def _rebuild_sdk(records):
@@ -240,7 +243,8 @@ def sync_students(force=False):
     with sensor_lock:
         if attendance_mode or (attendance_thread is not None and attendance_thread.is_alive()):
             raise RuntimeError('Detén el lector antes de sincronizar')
-        since = None if force or not _sync_ready else _last_sync
+        reopened = reader.connect()
+        since = None if force or not _sync_ready or reopened else _last_sync
         # Margen de seguridad contra operaciones concurrentes.
         next_cursor = datetime.now(timezone.utc) - timedelta(seconds=2)
         changed = store.list_biometrics(since=since)
@@ -274,7 +278,23 @@ def validate_student(student_id, template):
     return record['student']
 
 
-from mailer import email_tutor
+from mailer import email_tutor, sender_for
+
+
+def emit_reader_event(event, payload):
+    if not local_auth.LOCAL_AUTH:
+        socketio.emit(event, payload)
+        return
+    with local_sockets_lock:
+        sessions = tuple(local_sockets.items())
+    for sid, token in sessions:
+        try:
+            if local_auth.resolve_local_token(token):
+                socketio.emit(event, payload, to=sid)
+            else:
+                socketio.server.disconnect(sid, namespace='/')
+        except Exception:
+            logging.warning('No se pudo comprobar la sesión del lector')
 
 
 def register_attendance(sid, kind):
@@ -285,46 +305,25 @@ def register_attendance(sid, kind):
     dedupe_key = (kind, student_id)
     now_tick = time.monotonic()
     if now_tick - _recent_success.get(dedupe_key, -1e9) < 10:
-        socketio.emit('attendance_error', {'error':'Lectura reciente; espera 10 segundos para volver a marcar el mismo movimiento'})
+        emit_reader_event('attendance_error', {'error':'Lectura reciente; espera 10 segundos para volver a marcar el mismo movimiento'})
         return
     try:
         data = validate_student(student_id, person['template'])
         if not data:
-            socketio.emit('attendance_error', {'error':'Alumno o huella desactualizada. Sincroniza el lector.'})
+            emit_reader_event('attendance_error', {'error':'Alumno o huella desactualizada. Sincroniza el lector.'})
             return
         event_id = str(uuid.uuid4())
         store.register_event(student_id,kind,is_manual=False,event_id=event_id,
                              template=person['template'])
         _recent_success[dedupe_key] = time.monotonic()
-        socketio.emit('attendance_marked', {'studentId':student_id,'studentName':data.get('nombre') or person['nombre'],
+        emit_reader_event('attendance_marked', {'studentId':student_id,'studentName':data.get('nombre') or person['nombre'],
                       'action':kind,'hora':datetime.now().strftime('%H:%M')})
     except store.AttendanceExists:
         _recent_success[dedupe_key] = time.monotonic()
-        socketio.emit('attendance_error', {'error':'Movimiento duplicado; vuelve a intentar'})
+        emit_reader_event('attendance_error', {'error':'Movimiento duplicado; vuelve a intentar'})
     except Exception:
         logging.exception('Error PostgreSQL/validación: asistencia NO guardada')
-        socketio.emit('attendance_error', {'error':'No se guardó la asistencia. Revisa PostgreSQL.'})
-
-
-def email_worker():
-    """Buzón de correos PostgreSQL; reintentos sin duplicar entradas escolares.
-    Una interrupción tras SMTP puede reenviar un mensaje, pero no una asistencia.
-    """
-    while True:
-        try:
-            with store.connection() as con:
-                pending=con.execute("""SELECT id,recipient,student_name,kind,attempts
-                     FROM email_outbox WHERE status='pending' AND attempts<5
-                     ORDER BY created_at LIMIT 10""").fetchall()
-            for item in pending:
-                ok=email_tutor(item['recipient'],item['student_name'],item['kind'])
-                with store.transaction() as con:
-                    con.execute("""UPDATE email_outbox SET attempts=attempts+1,
-                      status=CASE WHEN %s THEN 'sent' WHEN attempts+1>=5 THEN 'failed' ELSE 'pending' END
-                      WHERE id=%s AND status='pending'""",(ok,item['id']))
-        except Exception:
-            logging.exception('Error al procesar correo desde PostgreSQL')
-        time.sleep(10)
+        emit_reader_event('attendance_error', {'error':'No se guardó la asistencia. Revisa PostgreSQL.'})
 
 
 def attendance_loop():
@@ -351,12 +350,14 @@ def attendance_loop():
             if sid > 0 and sid in students_db:
                 register_attendance(sid, attendance_type)
             else:
-                socketio.emit('attendance_error', {'error': 'Huella no reconocida'})
+                emit_reader_event('attendance_error', {'error': 'Huella no reconocida'})
             time.sleep(0.2)
         except Exception:
             logging.exception('Error biométrico; asistencia detenida por seguridad')
             attendance_mode = False
-            socketio.emit('attendance_error', {'error': 'Error del lector; asistencia detenida'})
+            with sensor_lock:
+                reader.mark_disconnected()
+            emit_reader_event('attendance_error', {'error': 'Error del lector; asistencia detenida'})
 
 
 @app.route('/api/attendance-status', methods=['GET'])
@@ -364,7 +365,13 @@ def attendance_status():
     denial = protected()
     if denial:
         return denial
-    return jsonify({'success': True, 'status': 'connected', 'students_loaded': len(students_db),
+    connected = reader.opened
+    if sensor_lock.acquire(blocking=False):
+        try:
+            connected = reader.connected()
+        finally:
+            sensor_lock.release()
+    return jsonify({'success': True, 'reader_connected': connected, 'students_loaded': len(students_db),
                     'attendance_mode': attendance_mode, 'attendance_type': attendance_type,
                     'schoolId': SCHOOL_ID})
 
@@ -383,9 +390,10 @@ def start_attendance():
             return jsonify({'success': False, 'error': 'El lector está activo o terminando la captura'}), 409
         try:
             sync_students(force=False)
-        except Exception:
+        except Exception as error:
             logging.exception('Sincronización fallida; modo de asistencia bloqueado')
-            return jsonify({'success': False, 'error': 'No se pudo sincronizar las huellas con PostgreSQL'}), 503
+            message = 'No se pudo sincronizar las huellas con PostgreSQL' if reader.opened else 'Conecta el lector ZKFinger y vuelve a intentar.'
+            return jsonify({'success': False, 'error': message}), 503
         if not students_db:
             return jsonify({'success': False, 'error': 'No hay huellas activas; registra un alumno primero'}), 409
         attendance_type = kind
@@ -472,7 +480,7 @@ def enroll_fingerprint():
         if attendance_mode or (attendance_thread is not None and attendance_thread.is_alive()):
             return jsonify({'success': False, 'error': 'Detén la asistencia antes de registrar huellas'}), 409
         try:
-            if _sensor_dirty or not _sync_ready:
+            if not reader.connected() or _sensor_dirty or not _sync_ready:
                 sync_students(force=False)
             profile=store.get_student(student_id)
             if not profile or profile.get('active') is False:
@@ -496,7 +504,7 @@ def enroll_fingerprint():
                         return jsonify({'success': False, 'error': 'Las capturas no coinciden; registra el mismo dedo cuatro veces'}), 422
                     samples.append(sample)
                     finger_lifted = False  # exigir retirar el dedo antes de la siguiente lectura
-                    socketio.emit('enroll_progress', {'studentId': student_id, 'captured': len(samples), 'total': 4})
+                    emit_reader_event('enroll_progress', {'studentId': student_id, 'captured': len(samples), 'total': 4})
                     time.sleep(0.15)
                 if len(samples) != 4:
                     return jsonify({'success': False, 'error': 'No se completaron las cuatro capturas en 90 segundos'}), 408
@@ -531,10 +539,9 @@ def email_status():
     denial = protected('admin')
     if denial:
         return denial
-    configured = bool(os.environ.get('GMAIL_USER', '').strip() and
-                      os.environ.get('GMAIL_APP_PASSWORD', '').strip())
-    return jsonify({'success': True, 'configured': configured,
-                    'sender': os.environ.get('GMAIL_USER', '').strip() if configured else None})
+    senders = {kind: sender_for(kind) for kind in ('entrada', 'salida')}
+    return jsonify({'success': True, 'configured': all(senders.values()),
+                    'senders': {kind: config[2] if config else None for kind, config in senders.items()}})
 
 
 @app.route('/api/test-email', methods=['POST'])
@@ -547,7 +554,10 @@ def test_email():
     from email.utils import parseaddr
     if not recipient or parseaddr(recipient)[1] != recipient or '@' not in recipient or len(recipient) > 254:
         return jsonify({'success': False, 'error': 'Destinatario inválido'}), 400
-    if not email_tutor(recipient, 'Alumno de prueba', 'entrada'):
+    kind = payload.get('type', 'entrada')
+    if kind not in ('entrada', 'salida'):
+        return jsonify({'success': False, 'error': 'Tipo de movimiento inválido'}), 400
+    if not email_tutor(recipient, 'Alumno de prueba', kind):
         return jsonify({'success': False, 'error': 'Falló la configuración o el envío SMTP; consulta el terminal Python'}), 503
     return jsonify({'success': True, 'message': 'Correo de prueba enviado'})
 
@@ -563,6 +573,12 @@ def list_students():
 @socketio.on('connect')
 def authorize_socket(auth_data=None):
     try:
+        if local_auth.LOCAL_AUTH:
+            if not local_auth.from_local_web() or not local_auth.local_identity():
+                return False
+            with local_sockets_lock:
+                local_sockets[request.sid] = request.cookies[local_auth.COOKIE_NAME]
+            return True
         token = (auth_data or {}).get('token', '')
         identity = authorized_identity(token)
         profile = authorized_profile(identity['uid'])
@@ -574,10 +590,16 @@ def authorize_socket(auth_data=None):
         return False
 
 
+@socketio.on('disconnect')
+def forget_socket(reason=None):
+    with local_sockets_lock:
+        local_sockets.pop(request.sid, None)
+
+
 if __name__ == '__main__':
     # En V9 el servidor postgres_api.py procesa la bandeja SMTP.
     try:
         sync_students(force=False)
     except Exception:
-        logging.exception('Sin PostgreSQL: lector bloqueado hasta sincronización')
+        logging.exception('Lector bloqueado hasta comprobar el USB y sincronizar PostgreSQL')
     socketio.run(app, host='127.0.0.1', port=5000, debug=False, use_reloader=False, allow_unsafe_werkzeug=True)

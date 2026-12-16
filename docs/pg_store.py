@@ -49,7 +49,8 @@ def student_json(record):
 
 def attendance_json(record):
     return {'id': record['id'], 'studentId': record['student_id'], 'studentName': record['student_name'],
-      'timestamp': record['timestamp'].isoformat(), 'type': record['type'], 'isManual': record['is_manual'],
+      'timestamp': record['timestamp'].isoformat(), 'localDate': record['local_date'].isoformat(),
+      'type': record['type'], 'isManual': record['is_manual'],
       'reason': record['reason'], 'voided': record['voided'], 'voidReason': record['void_reason'],
       'voidedBy': record['voided_by'], 'voidedAt': record['voided_at'].isoformat() if record['voided_at'] else None }
 
@@ -229,6 +230,7 @@ def register_event(student_id, kind, *, is_manual=False, at=None, reason=None, n
             con.execute('''INSERT INTO email_outbox(id,recipient,student_name,kind) VALUES (%s,%s,%s,%s)
             ON CONFLICT (id) DO NOTHING''', (event_id,student['correo_tutor'],student['nombre'],kind))
     return {'id':event_id,'studentId':student_id,'studentName':name or student['nombre'],'timestamp':now.isoformat(),
+            'localDate':local_date.isoformat(),
             'type':kind,'isManual':is_manual}
 
 
@@ -306,16 +308,20 @@ def void_events_batch(event_ids, kind, reason, uid):
 
 
 def get_settings():
+    return get_setting('general') or {}
+
+
+def get_setting(key):
     with connection() as con:
-        row = con.execute("SELECT payload FROM settings WHERE school_id=%s AND key='general'",(SCHOOL_ID,)).fetchone()
-    return row['payload'] if row else {}
+        row = con.execute('SELECT payload FROM settings WHERE school_id=%s AND key=%s', (SCHOOL_ID,key)).fetchone()
+    return row['payload'] if row else None
 
 
-def set_settings(payload):
+def set_settings(payload, key='general'):
     import json
     with transaction() as con:
-        con.execute("""INSERT INTO settings(school_id,key,payload) VALUES (%s,'general',%s::jsonb)
-          ON CONFLICT(school_id,key) DO UPDATE SET payload=excluded.payload""", (SCHOOL_ID,json.dumps(payload)))
+        con.execute("""INSERT INTO settings(school_id,key,payload) VALUES (%s,%s,%s::jsonb)
+          ON CONFLICT(school_id,key) DO UPDATE SET payload=settings.payload || excluded.payload""", (SCHOOL_ID,key,json.dumps(payload)))
 
 
 def list_communities():

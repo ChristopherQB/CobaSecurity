@@ -17,10 +17,13 @@ const students: Student[] = Array.from({ length: 5 }, (_, i) => {
   // Ensure unique matricula
   const randomDigits = String(1000 + i).padStart(4, '0');
 
+  const matricula = `${year}${grupo}${randomDigits}`;
   return {
-    matricula: `${year}${grupo}${randomDigits}`,
+    id: matricula,
+    matricula,
     nombre: `${firstName} ${lastName1} ${lastName2}`,
     telefono_tutor: `+1-555-${Math.floor(100 + Math.random() * 900)}-${Math.floor(1000 + Math.random() * 9000)}`,
+    correo_tutor: '',
     grupo,
     comunidad,
     fingerprintRegistered: Math.random() > 0.1, // 90% have fingerprints

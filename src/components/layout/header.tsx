@@ -11,14 +11,14 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Button } from '@/components/ui/button';
-import { useAuth, useUser } from '@/firebase';
-import { signOut } from 'firebase/auth';
+import { useUser } from '@/firebase';
+import { useToast } from '@/hooks/use-toast';
 import { useRole } from '@/components/auth/use-role';
 import { LogOut, ShieldCheck } from 'lucide-react';
 
 const Header = () => {
-  const auth = useAuth();
-  const { user } = useUser();
+  const { user, logout } = useUser();
+  const { toast } = useToast();
   const { role } = useRole();
   return (
     <header className="cobacam-topbar sticky top-0 z-30 flex h-16 items-center gap-4 px-5 sm:px-8">
@@ -46,7 +46,7 @@ const Header = () => {
         <DropdownMenuContent align="end">
           <DropdownMenuLabel>{user?.email || (role === "admin" ? "Administrador" : "Personal")}</DropdownMenuLabel>
           <DropdownMenuSeparator />
-          <DropdownMenuItem onClick={() => signOut(auth)}>
+          <DropdownMenuItem onClick={() => void logout().catch(() => toast({ title: 'No se pudo cerrar la sesión', variant: 'destructive' }))}>
             <LogOut className="mr-2 h-4 w-4" />
             Cerrar Sesión
           </DropdownMenuItem>

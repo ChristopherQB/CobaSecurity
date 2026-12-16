@@ -19,6 +19,7 @@
 
 # production
 /build
+/attendance-java/target/
 
 # misc
 .DS_Store
@@ -39,6 +40,8 @@ next-env.d.ts
 
 .genkit/*
 .env*
+!/.env.example
+!/docs/.env.example
 
 # firebase
 firebase-debug.log

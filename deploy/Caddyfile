@@ -1,0 +1,31 @@
+{
+	auto_https disable_redirects
+}
+
+https://{$ZENKAY_LAN_HOST:zenkay.home.arpa} {
+	bind {$ZENKAY_LAN_IP:127.0.0.1}
+	tls internal
+
+	@java path /api/manual-attendance /api/manual-attendance/*
+	route {
+		handle @java {
+			reverse_proxy 127.0.0.1:5051
+		}
+
+		handle /api/* {
+			reverse_proxy 127.0.0.1:5050 {
+				header_up Host {upstream_hostport}
+			}
+		}
+
+		handle_path /kiosk/* {
+			reverse_proxy 127.0.0.1:5000 {
+				header_up Host {upstream_hostport}
+			}
+		}
+
+		handle {
+			reverse_proxy 127.0.0.1:9002
+		}
+	}
+}
