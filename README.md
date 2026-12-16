@@ -1,316 +1,102 @@
-# CobaSecurity · ZENKAY V9
+# CobaSecurity · ZENKAY
 
-ZENKAY es un sistema de asistencia escolar con registro biométrico y manual que desarrollé para el **Colegio de Bachilleres del Estado de Campeche (COBACAM), Plantel 10 Chicbul**.
+![Java 21](https://img.shields.io/badge/Java-21-E76F00)
+![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.5-6DB33F?logo=springboot&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white)
+![Flask](https://img.shields.io/badge/Flask-API-3B434A?logo=flask&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-Next.js-3178C6?logo=typescript&logoColor=white)
 
-**Backend:** Spring Boot para registros y anulaciones manuales individuales. Python y Flask para el lector ZKTeco ZK9500, la API de datos y las notificaciones. Ambas APIs comparten PostgreSQL. La interfaz usa Next.js y TypeScript.
+Sistema de asistencia escolar desarrollado para el **COBACAM, Plantel 10 Chicbul, Campeche**. El personal puede registrar entradas y salidas con un lector de huellas USB o desde la interfaz web, corregir movimientos con auditoría y consultar reportes. En una PC con Windows, el registro sigue disponible cuando se cae internet y los avisos a las familias quedan en cola.
 
-[Arquitectura](#cómo-está-organizado) · [Arranque y pruebas en Java](attendance-java/README.md) · [Instalación en Windows](#instalación-en-windows) · [Modo sin Internet y correo SMTP](docs/OPERACION_LOCAL.md)
+**Java 21 y Spring Boot** implementan el registro manual individual y la anulación. **PostgreSQL** guarda los movimientos y la cola de correo. **Python y Flask** gestionan las sesiones, las consultas, el lector ZKTeco y el envío SMTP. La interfaz está hecha con **Next.js y TypeScript**.
 
-El proyecto surgió para sustituir registros en papel. En la versión 9 migré los datos escolares de Firestore a PostgreSQL y conservé Firebase para la autenticación.
+*School attendance system with a Java and Spring Boot API, PostgreSQL, USB fingerprint integration, and offline operation on a single Windows PC.*
 
-## ¿Qué hace el sistema?
+[Arquitectura](#arquitectura) · [API en Java](#api-de-asistencia-manual) · [Inicio en Windows](#inicio-en-windows) · [Pruebas](#pruebas)
 
-ZENKAY permite administrar los registros de entrada y salida de los alumnos desde una aplicación web.
+## Funcionalidades
 
-### Control de asistencia con huella digital
+- **Asistencia biométrica y manual.** Enrolamiento e identificación con un lector ZKTeco ZK9500. Si el USB se desconecta, el personal puede seguir registrando desde la pantalla de asistencia manual.
+- **Cuentas del personal.** El modo local usa usuario y contraseña, hashes scrypt y sesiones revocables. Firebase Authentication está disponible para instalaciones que usan Google.
+- **Correcciones auditadas.** Una anulación conserva el movimiento junto con el motivo, el responsable y la fecha.
+- **Avisos a familias.** PostgreSQL conserva los correos pendientes y la hora original del movimiento. El servicio reintenta fallos temporales de SMTP y admite remitentes distintos para entradas y salidas.
+- **Historial y reportes.** El cálculo de asistencia y retardos usa el calendario lectivo, la zona horaria del plantel y la primera entrada válida del día.
 
-El sistema utiliza un lector biométrico **ZKTeco ZK9500**, conectado por USB a una computadora con Windows.
-
-El funcionamiento está dividido en dos procesos:
-
-**Registro de huellas**
-
-Se selecciona un alumno y se capturan sus datos biométricos mediante el lector. La información se asocia con su registro para utilizarla posteriormente en la identificación.
-
-**Registro de entradas y salidas**
-
-El encargado activa el modo de entrada o salida. Cuando el alumno coloca su dedo en el lector, el sistema intenta identificarlo y registrar el movimiento correspondiente.
-
-También se contempla la eliminación y el nuevo registro de huellas cuando es necesario actualizar la información biométrica de un alumno.
-
-### Asistencia manual
-
-Una de las cosas que consideré importantes fue que el sistema no dependiera completamente del lector.
-
-Si el sensor presenta algún problema, el personal puede continuar trabajando desde el módulo de asistencia manual.
-
-Este módulo permite buscar alumnos y registrar sus entradas o salidas desde la aplicación.
-
-### Administración de alumnos
-
-El sistema cuenta con un apartado para consultar y administrar la información de los estudiantes.
-
-Entre los datos que maneja se encuentran:
-
-- Nombre y matrícula.
-- Grupo y comunidad.
-- Información de contacto.
-- Datos relacionados con la asistencia.
-- Estado del registro biométrico.
-
-### Historial de movimientos
-
-Los registros de asistencia se almacenan en PostgreSQL y pueden consultarse desde la aplicación.
-
-Se pueden revisar los movimientos realizados durante el día y consultar información histórica.
-
-También se incorporó un mecanismo de anulación de movimientos para corregir registros administrativos sin perder completamente su historial.
-
-### Reportes
-
-La aplicación incluye un apartado de reportes para consultar la asistencia de los alumnos y revisar sus movimientos.
-
-El objetivo es facilitar el seguimiento de la asistencia sin tener que revisar manualmente cada registro.
-
-### Notificaciones por correo
-
-El sistema cuenta con una integración para enviar notificaciones por correo electrónico a los tutores.
-
-Esta función busca mantener informadas a las familias sobre los movimientos registrados.
-
-### Acceso de usuarios
-
-El inicio de sesión se realiza mediante **Firebase Authentication**.
-
-Además de iniciar sesión, los usuarios necesitan contar con un rol autorizado para acceder a las funciones del sistema.
-
-Los permisos se administran desde la base de datos.
-
----
-
-## Tecnologías utilizadas
-
-El proyecto combina tecnologías de desarrollo web, backend, bases de datos y comunicación con hardware.
-
-| Tecnología | Uso dentro del proyecto |
-|---|---|
-| Next.js 15 | Aplicación web y navegación |
-| React 19 | Componentes de la interfaz |
-| TypeScript | Desarrollo del frontend |
-| Tailwind CSS | Estilos y diseño responsivo |
-| Java 21 y Spring Boot | API de asistencia manual individual con protección contra duplicados |
-| Python | Procesamiento y servicios del backend |
-| Flask | API de datos, validación de sesiones y servicio del lector |
-| PostgreSQL | Almacenamiento de datos escolares |
-| Firebase Authentication | Inicio de sesión con Google |
-| ZKTeco ZK9500 | Captura e identificación de huellas |
-| Gmail | Envío de notificaciones |
-| Docker | Ejecución del frontend en contenedores |
-| Git y GitHub | Control de versiones |
-
-## ¿Cómo está organizado?
+## Arquitectura
 
 ```mermaid
 flowchart LR
-    Web["Next.js · interfaz de asistencia"] -->|Consultas y operaciones por lote| Flask["Python y Flask · API de datos"]
-    Web -->|Registro manual individual si está habilitado| Java["Spring Boot · asistencia manual"]
-    Huella["Lector ZKTeco ZK9500"] --> Sensor["Python · servicio biométrico en Windows"]
-    Java -->|Verificación de sesión y rol| Flask
-    Flask --> Firebase["Firebase Authentication"]
-    Flask --> DB[("PostgreSQL")]
-    Sensor --> DB
-    Java --> DB
+    Web["Next.js · interfaz del personal"] -->|Registro y anulación individual| Java["Spring Boot · API manual"]
+    Web -->|Sesión, consultas y operaciones por lote| Flask["Flask · API de datos"]
+    Java -->|Valida sesión y rol| Flask
+    Lector["ZKTeco ZK9500 · USB"] --> Sensor["Python · servicio biométrico"]
+    Java --> PG[("PostgreSQL · asistencia y cola SMTP")]
+    Flask --> PG
+    Sensor --> PG
+    PG --> Cola["Python · procesamiento de la cola"]
+    Cola --> SMTP["Proveedor SMTP"]
 ```
 
-El servicio de Spring Boot se habilita por configuración. Registra cada solicitud con una clave que permite reintentar sin duplicar el movimiento ni la notificación. Las anulaciones conservan el motivo, el usuario y la fecha. Las pruebas de integración cubren los reintentos concurrentes y los permisos de anulación con PostgreSQL y autenticación simulada.
+| Código | Responsabilidad |
+| --- | --- |
+| [`attendance-java/`](attendance-java/) | Controladores, permisos, transacciones y pruebas de integración del flujo manual |
+| [`docs/postgres_api.py`](docs/postgres_api.py) y [`docs/pg_store.py`](docs/pg_store.py) | API de datos y persistencia compartida |
+| [`docs/fingerprint_reader.py`](docs/fingerprint_reader.py) y [`docs/enroll_gui.py`](docs/enroll_gui.py) | Conexión al lector, enrolamiento y captura en Windows |
+| [`docs/email_queue.py`](docs/email_queue.py) | Procesamiento y reintentos de notificaciones |
+| [`docs/schema_postgres.sql`](docs/schema_postgres.sql) | Esquema de alumnos, asistencia, biometría, sesiones y correo |
+| [`src/app/`](src/app/) | Pantallas de asistencia, alumnos, configuración y reportes |
 
-### Estructura del proyecto
+Los datos escolares migraron de Firestore a PostgreSQL en la versión 9. Spring Boot y Flask comparten la misma base. El iniciador local acepta el argumento `java` para enviar las operaciones manuales individuales a Spring Boot.
 
-Algunos de los archivos y directorios principales son:
+## API de asistencia manual
 
-- `src/app/`: páginas y módulos de la aplicación web.
-- `src/components/`: componentes reutilizables.
-- `src/firebase/`: configuración e integración con Firebase.
-- `src/lib/`: funciones y utilidades de la aplicación.
-- [`attendance-java/`](attendance-java/README.md): API Spring Boot y pruebas de integración de asistencia manual.
-- `docs/postgres_api.py`: API de datos en Python.
-- `docs/pg_store.py`: operaciones relacionadas con PostgreSQL.
-- `docs/enroll_gui.py`: funciones del servicio biométrico.
-- `docs/hardware_manager.py`: administración del hardware.
-- `docs/schema_postgres.sql`: estructura inicial de la base de datos.
-- `docs/requirements.txt`: dependencias de Python.
+| Endpoint | Rol | Comportamiento |
+| --- | --- | --- |
+| `POST /api/manual-attendance` | `staff` o `admin` | Registra una entrada o salida con un UUID en `Idempotency-Key`. Responde `201` al crear, `200` al repetir la misma petición o `409` si la clave se reutiliza con otros datos. |
+| `POST /api/manual-attendance/{id}/void` | `admin` | Anula un movimiento y conserva el motivo, el usuario y la fecha. |
 
----
+**¿Qué pasa si el operador reintenta después de perder la respuesta?** La interfaz reutiliza la clave del intento. PostgreSQL evita que dos solicitudes con esa clave creen movimientos duplicados, incluso si llegan al mismo tiempo. El movimiento y el aviso pendiente se guardan en una sola transacción. [Contrato HTTP y configuración de Java](attendance-java/README.md)
 
-## Instalación en Windows
+## Inicio en Windows
 
-El sistema está pensado principalmente para funcionar en una computadora con Windows, debido a la integración con el lector ZK9500.
+Necesitas Git, Node.js con npm, Python 3.10, PostgreSQL, Java 21 y Maven. Para probar huellas, instala el controlador y el SDK de Windows compatibles con el ZK9500. Haz la instalación inicial y la compilación de Java con internet.
 
-### Requisitos
+1. Clona el repositorio y ejecuta `.\INSTALAR_WINDOWS.bat` desde la raíz para instalar las dependencias y crear los archivos de configuración de ejemplo.
+2. Crea una base PostgreSQL local y aplica [el esquema inicial](docs/schema_postgres.sql). Si ya tienes una base V9, sigue la ruta de actualización de la [guía de operación local](docs/OPERACION_LOCAL.md).
+3. Completa `docs/.env` con la conexión a PostgreSQL y la clave de cifrado para el lector. Crea una cuenta con `.\docs\venv\Scripts\python.exe docs\create_local_account.py demo-admin admin`. El comando solicita la contraseña de forma interactiva.
+4. Configura las variables `ATTENDANCE_JDBC_URL`, `ATTENDANCE_DB_USER` y `ATTENDANCE_DB_PASSWORD` para la misma base. Compila y arranca desde esa terminal. [Configuración JDBC](attendance-java/README.md#arranque-local)
 
-Para instalarlo se necesita:
+   ```powershell
+   mvn -f attendance-java/pom.xml package
+   .\iniciar_local.bat java
+   ```
 
-- Node.js y npm.
-- Python y las dependencias del proyecto.
-- PostgreSQL.
-- pgAdmin 4, recomendado para administrar la base de datos.
-- Controladores y SDK compatibles con el ZKTeco ZK9500, cuando se utilice el lector.
+5. Abre [la aplicación local](http://127.0.0.1:9002), inicia sesión y registra una entrada manual con un alumno ficticio. Revisa el historial y prueba la anulación con la cuenta de administrador. El flujo manual puede probarse con el lector desconectado.
 
-### Configuración inicial
+[Operación sin internet y configuración SMTP](docs/OPERACION_LOCAL.md) · [Instalación con Google](INSTALACION.md) · [Piloto por red local](docs/PILOTO_RED_LOCAL.md)
 
-**1. Descargar el proyecto**
+## Pruebas
 
-Clonar el repositorio desde GitHub o descargarlo como archivo ZIP.
+| Prueba | Qué comprueba |
+| --- | --- |
+| Java y PostgreSQL | Reintentos concurrentes, permisos, auditoría de anulación y fecha del plantel |
+| Python y PostgreSQL | Cuentas locales, calendario, asistencia y reintentos SMTP. El lector y el correo se simulan. |
+| TypeScript | Fecha local, días lectivos, retardos y exclusión de movimientos anulados |
 
-**2. Preparar PostgreSQL**
+Usa una base PostgreSQL dedicada a pruebas y un usuario con permiso para crear esquemas. Configura `ZENKAY_TEST_DATABASE_URL` para Python y `ATTENDANCE_TEST_JDBC_URL`, `ATTENDANCE_TEST_DB_USER` y `ATTENDANCE_TEST_DB_PASSWORD` para Java. Las suites omiten los casos dependientes de PostgreSQL si falta la conexión de pruebas. [Ejemplo de configuración para Maven](attendance-java/README.md#pruebas-de-integración)
 
-Crear una base de datos llamada `zenkay` y configurar un usuario con los permisos necesarios.
+```powershell
+mvn -f attendance-java/pom.xml test
+.\docs\venv\Scripts\python.exe -m unittest discover -s docs/tests
+node --experimental-strip-types --test tests/attendance-report.test.mjs
+```
 
-Después, ejecutar el archivo:
+El comando de TypeScript está pensado para Node.js 22. La verificación local de la versión publicada aprobó **14 pruebas automatizadas** y compiló Java y Next.js.
 
-`docs/schema_postgres.sql`
+## Alcance operativo
 
-Si se está actualizando una instalación existente, revisar también:
+- **Una PC en Windows.** La web, las APIs y PostgreSQL funcionan en el mismo equipo. El correo requiere conexión al proveedor SMTP. Docker incluye el frontend y los servicios se configuran por separado.
+- **Pruebas del plantel pendientes.** Falta validar el flujo completo con el lector físico y los remitentes institucionales. La guía de red local documenta el piloto para varios puestos.
+- **Datos de desarrollo.** Usa alumnos ficticios y conserva fuera de Git las credenciales, las bases escolares y la clave de cifrado de las plantillas biométricas.
 
-`docs/ACTUALIZAR_V9_AUDITORIA.sql`
-
-No se recomienda aplicar cambios a una base de datos con información real sin realizar antes un respaldo.
-
-**3. Configurar las variables de entorno**
-
-El proyecto utiliza archivos de configuración locales.
-
-| Archivo | Contenido |
-|---|---|
-| `.env.local` | Configuración del frontend y Firebase |
-| `docs/.env` | Conexión a PostgreSQL y configuración del backend |
-| `docs/serviceAccountKey.json` | Credenciales privadas de Firebase Admin |
-
-Estos archivos contienen información sensible y no deben publicarse en GitHub.
-
-**4. Instalar las dependencias**
-
-Desde Windows, ejecutar:
-
-`INSTALAR_WINDOWS.bat`
-
-**5. Comprobar PostgreSQL**
-
-Desde la carpeta principal del proyecto, ejecutar:
-
-`.\docs\venv\Scripts\python.exe docs\check_postgres.py`
-
-Este comando permite verificar la conexión a la base de datos y la configuración de la clave de protección biométrica.
-
-**6. Iniciar la aplicación**
-
-Para trabajar en desarrollo, ejecutar:
-
-`iniciar_desarrollo.bat`
-
-La aplicación web utiliza el puerto `9002`.
-
-Dirección local:
-
-`http://localhost:9002`
-
-Para preparar una ejecución fuera del entorno de desarrollo, el proyecto también incluye `PREPARAR_PRODUCCION.bat` e `iniciar_sistema.bat`.
-
-La configuración completa se explica en los documentos de instalación incluidos en el repositorio.
-
----
-
-## Ejecución con Docker
-
-También agregué una configuración con Docker para practicar la creación y ejecución de contenedores y facilitar la reproducción del entorno web.
-
-Los archivos utilizados son:
-
-- `Dockerfile`
-- `docker-compose.yml`
-- `.dockerignore`
-
-Para construir la imagen e iniciar el contenedor, ejecutar:
-
-`docker compose up --build`
-
-Una vez iniciado, el frontend estará disponible en:
-
-`http://localhost:9002`
-
-Para detenerlo:
-
-`docker compose down`
-
-### Limitaciones de la configuración actual
-
-Por el momento, Docker ejecuta únicamente el frontend de Next.js.
-
-La API Python y PostgreSQL se configuran por separado.
-
-Además, la comunicación con el lector biométrico depende de controladores de Windows, por lo que no está integrada directamente dentro del contenedor Linux.
-
-La instalación que se utiliza para trabajar con el lector sigue siendo la de Windows, sin Docker.
-
----
-
-## API y backend
-
-La comunicación entre la aplicación y los datos se realiza mediante servicios desarrollados en Python.
-
-La pantalla de asistencia manual también puede registrar y anular movimientos individuales con el [servicio de asistencia en Java](attendance-java/README.md). Esta opción comparte PostgreSQL con Flask y se activa mediante una variable del frontend.
-
-El archivo principal de la API de PostgreSQL es:
-
-`docs/postgres_api.py`
-
-El backend se encarga de operaciones relacionadas con los registros escolares y la asistencia, mientras que otros módulos administran la comunicación con el lector biométrico.
-
-La documentación detallada de las rutas HTTP y sus respuestas es una de las partes que continúo preparando.
-
-Actualmente no se incluye una interfaz Swagger/OpenAPI configurada y verificada.
-
----
-
-## Seguridad y manejo de datos
-
-Debido a que el sistema trabaja con información escolar y biométrica, hay varios aspectos que considero importantes:
-
-- Mantener las credenciales fuera del repositorio.
-- Utilizar autenticación y permisos para restringir el acceso.
-- Proteger las plantillas biométricas almacenadas.
-- Realizar respaldos de PostgreSQL.
-- Conservar un historial de las correcciones administrativas.
-- Evitar utilizar datos reales de alumnos en pruebas públicas.
-
-La versión 9 incluye configuración para proteger las plantillas biométricas mediante una clave de cifrado.
-
-El uso del sistema en una institución requiere además políticas adecuadas de privacidad, autorización y protección de datos personales.
-
----
-
-## Estado actual del proyecto
-
-ZENKAY sigue en desarrollo y mejora.
-
-Entre los cambios más importantes de las últimas versiones se encuentran:
-
-- Migración de los datos escolares de Firestore a PostgreSQL.
-- Ajustes al registro y administración de huellas digitales.
-- Mejoras en los movimientos de entrada y salida.
-- Incorporación de registros de auditoría.
-- Mejoras al módulo de asistencia manual.
-- Configuración de Docker para el frontend.
-- Preparación de scripts para instalar y ejecutar el sistema en Windows.
-
-He realizado pruebas de distintos componentes durante el desarrollo, pero todavía considero necesario seguir validando la estabilidad del sistema completo, especialmente con el lector biométrico y en instalaciones nuevas.
-
-## ¿Qué aprendí desarrollándolo?
-
-Este proyecto me ha permitido trabajar con problemas que van más allá de crear una interfaz.
-
-Durante el desarrollo he tenido que investigar errores de conexión, configurar bases de datos, integrar servicios, trabajar con autenticación y resolver problemas relacionados con un dispositivo físico.
-
-También he aprendido la importancia de organizar mejor el backend, proteger las credenciales, realizar pruebas y documentar los cambios.
-
-Una parte importante del trabajo ha sido investigar documentación técnica, analizar errores y mejorar las soluciones a medida que encuentro problemas durante las pruebas.
-
-Mi intención es seguir utilizando ZENKAY para mejorar mis conocimientos de desarrollo backend, bases de datos y despliegue de aplicaciones.
-
----
-
-## Autor
-
-Desarrollado por **christomdf-oss**.
-
-Proyecto de desarrollo de software enfocado en la gestión de asistencia escolar, la integración de sistemas web y el control biométrico.
+**Autor.** [Christopher · GitHub](https://github.com/christomdf-oss)
