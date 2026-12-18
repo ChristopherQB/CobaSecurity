@@ -18,6 +18,11 @@ class Delivery:
     retry_after: int = 0
 
 
+def delivery_enabled():
+    return (os.environ.get('ZENKAY_OFFLINE_PROFILE') not in ('java', 'flask')
+            and os.environ.get('ZENKAY_SMTP_ENABLED', '1') == '1')
+
+
 def sender_for(kind):
     prefix = f'SMTP_{kind.upper()}_'
     specific = any(os.environ.get(prefix + key) for key in ('USER', 'PASSWORD', 'FROM'))
@@ -38,6 +43,8 @@ def email_tutor(to, student_name, kind):
 
 def deliver_attendance_email(to, student_name, kind, occurred_at, event_id=None):
     """Envía la hora del movimiento original y clasifica errores para la cola."""
+    if not delivery_enabled():
+        return Delivery('pending', 'smtp_paused')
     sender = sender_for(kind)
     if not sender:
         return Delivery('pending', 'smtp_configuration', 3600)

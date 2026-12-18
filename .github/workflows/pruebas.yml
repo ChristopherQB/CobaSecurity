@@ -56,6 +56,9 @@ jobs:
       - name: Pruebas e integración de Java
         run: mvn -B -f attendance-java/pom.xml verify
       - name: Pruebas y compilación de Next.js
+        env:
+          ZENKAY_OFFLINE_PROFILE: java
+          NEXT_PUBLIC_MANUAL_ATTENDANCE_API_URL: http://127.0.0.1:5051
         run: |
           npm ci
           npm test

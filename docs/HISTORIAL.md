@@ -2,6 +2,7 @@
 
 ## Operación local y limpieza del repositorio
 
+- El perfil sin internet inicia una compilación preparada, limita PostgreSQL a la PC y pausa SMTP. El plantel habilita el lector de forma explícita después de revisar el [procedimiento de privacidad](PRIVACIDAD.md).
 - El personal puede entrar con cuentas locales y capturar asistencia en una PC cuando se interrumpe internet.
 - Spring Boot registra y anula movimientos manuales individuales. PostgreSQL conserva la auditoría y los avisos pendientes.
 - El iniciador verifica PostgreSQL y ofrece un modo de asistencia manual sin el SDK biométrico.

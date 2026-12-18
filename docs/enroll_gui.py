@@ -54,6 +54,14 @@ with store.connection() as db_check:
 app = Flask(__name__)
 CORS(app, resources={r'/api/*': {'origins': ALLOWED_ORIGINS}}, supports_credentials=local_auth.LOCAL_AUTH)
 socketio = SocketIO(app, cors_allowed_origins=ALLOWED_ORIGINS, async_mode='threading')
+
+
+@app.after_request
+def protect_response_cache(response):
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
 local_sockets = {}
 local_sockets_lock = threading.Lock()
 sensor_lock = threading.RLock()
@@ -278,7 +286,7 @@ def validate_student(student_id, template):
     return record['student']
 
 
-from mailer import email_tutor, sender_for
+from mailer import delivery_enabled, email_tutor, sender_for
 
 
 def emit_reader_event(event, payload):
@@ -540,7 +548,7 @@ def email_status():
     if denial:
         return denial
     senders = {kind: sender_for(kind) for kind in ('entrada', 'salida')}
-    return jsonify({'success': True, 'configured': all(senders.values()),
+    return jsonify({'success': True, 'configured': all(senders.values()), 'enabled': delivery_enabled(),
                     'senders': {kind: config[2] if config else None for kind, config in senders.items()}})
 
 
@@ -549,6 +557,8 @@ def test_email():
     denial = protected('admin')
     if denial:
         return denial
+    if not delivery_enabled():
+        return jsonify({'success': False, 'error': 'El envío está pausado en el modo sin internet.'}), 409
     payload = request.get_json(silent=True) or {}
     recipient = str(payload.get('to', '')).strip()
     from email.utils import parseaddr

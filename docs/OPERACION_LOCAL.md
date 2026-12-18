@@ -1,6 +1,6 @@
 # Operación local del plantel
 
-Este modo permite iniciar sesión, registrar asistencia manual y operar un lector USB en la misma computadora Windows cuando se cae Internet. PostgreSQL, la web y los servicios tienen que estar encendidos en esa PC. Los correos quedan en PostgreSQL hasta que el proveedor SMTP los pueda aceptar.
+El modo sin internet permite iniciar sesión y registrar asistencia en una sola PC con Windows. La aplicación, las APIs y PostgreSQL están en el mismo equipo. El envío SMTP se pausa en este modo y los avisos quedan en PostgreSQL. Antes de usar datos reales o habilitar el lector, consulta la [guía de privacidad del alumnado](PRIVACIDAD.md).
 
 Para tres puestos que comparten un servidor, consulta la [guía del piloto por red local](PILOTO_RED_LOCAL.md).
 
@@ -15,12 +15,21 @@ Para tres puestos que comparten un servidor, consulta la [guía del piloto por r
    .\docs\venv\Scripts\python.exe docs\create_local_account.py recepcion staff
    ```
 
-4. Ejecuta `iniciar_local.bat` y abre `http://127.0.0.1:9002`. El modo local usa cuentas de PostgreSQL con contraseñas protegidas mediante scrypt y sesiones revocables de ocho horas. El acceso se limita al equipo que ejecuta los servicios. Para Google se siguen usando los ejecutores habituales, con las variables de modo local desactivadas.
-5. Para usar Spring Boot en el registro individual, compila el JAR con `mvn -f attendance-java/pom.xml package` antes de desconectar Internet. Configura las credenciales JDBC de la misma base siguiendo la [guía de Java](../attendance-java/README.md) y ejecuta `iniciar_local.bat java` desde esa terminal. Para usar solo Flask, ejecuta `iniciar_local.bat`. El iniciador comprueba PostgreSQL antes de iniciar los servicios.
+4. En `docs/.env` indica una base PostgreSQL explícita en `127.0.0.1` y el usuario de la aplicación. Si cambiaste `SCHOOL_ID`, usa el mismo valor en `NEXT_PUBLIC_SCHOOL_ID` de `.env.local` antes de compilar. Termina la preparación en la misma PC que usará el plantel.
+5. Con las dependencias instaladas, compila la aplicación una vez. Para el perfil Java, empaqueta Spring Boot en la misma preparación.
 
-Para probar asistencia manual sin el SDK biométrico, instala con `INSTALAR_WINDOWS.bat sin-lector` y arranca con `iniciar_local.bat java sin-lector` o `iniciar_local.bat flask sin-lector`.
+   ```powershell
+   mvn -f attendance-java/pom.xml package
+   .\iniciar_offline.bat preparar java
+   ```
+
+6. Desconecta internet, ejecuta `.\iniciar_offline.bat iniciar java` y abre [CobaSecurity local](http://127.0.0.1:9002). El arranque usa los archivos ya compilados y Java toma la conexión y el identificador de plantel del mismo entorno que Flask. Para el lector previamente instalado y autorizado, ejecuta `.\iniciar_offline.bat iniciar java con-lector`. Para una instalación solo con Flask, usa `flask` en los dos comandos del iniciador y omite Maven. Si únicamente necesitas capturas manuales, instala con `.\INSTALAR_WINDOWS.bat sin-lector`.
+
+Durante la operación diaria, conserva PostgreSQL encendido. El perfil sin internet usa cuentas con contraseñas protegidas mediante scrypt y sesiones revocables de ocho horas. Si cambias la versión o las variables públicas de la web, prepara de nuevo el perfil. Los ejecutores con Google y de desarrollo se documentan por separado. [Servicio de Java](../attendance-java/README.md)
 
 ### Dos remitentes y cola SMTP
+
+Para procesar los avisos ya en cola, cierra los servicios del modo sin internet y arranca el modo local con `.\iniciar_local.bat` cuando el plantel autorice la conexión SMTP. Si necesitas conservar el registro individual en Java durante ese arranque, usa `.\iniciar_local.bat java` con la [configuración JDBC](../attendance-java/README.md#arranque-local).
 
 Configura un par `SMTP_ENTRADA_USER` / `SMTP_ENTRADA_PASSWORD` y otro `SMTP_SALIDA_USER` / `SMTP_SALIDA_PASSWORD` en `docs/.env`. Puedes usar `SMTP_ENTRADA_FROM` y `SMTP_SALIDA_FROM` para alias autorizados. Ambos usan `SMTP_HOST`, `SMTP_PORT` y `SMTP_TLS`. Los modos de TLS admitidos son `starttls` y `ssl`. Si el relay autorizado no requiere usuario y contraseña, configura únicamente su `SMTP_*_FROM`. Si un movimiento carece de variables específicas, el par antiguo `GMAIL_USER` / `GMAIL_APP_PASSWORD` sigue disponible.
 
@@ -42,6 +51,6 @@ Las fechas se agrupan por el día que PostgreSQL guardó en `local_date`. Las ho
 
 ## Prueba de aceptación en el plantel
 
-1. Desconecta Internet y vuelve a abrir el navegador. Inicia sesión con una cuenta local. Registra una entrada manual y comprueba que aparece en el historial.
+1. Desconecta Internet y arranca la versión compilada en el perfil sin internet. Inicia sesión con una cuenta de pruebas. Registra una entrada manual y comprueba que aparece en el historial.
 2. Con el lector físico, prueba una entrada y una salida. Desconecta el USB y verifica que la asistencia manual siga disponible. Conecta el lector y vuelve a iniciar el modo de captura.
-3. Con Internet restaurado, comprueba los dos remitentes con datos ficticios y verifica en la cola que el mensaje conserva la hora original de asistencia.
+3. Comprueba que, aun al volver la conexión, el perfil sin internet mantiene los avisos en cola y rechaza el correo de prueba. En una prueba separada, inicia el modo local con SMTP autorizado, comprueba los dos remitentes con datos ficticios y verifica que el mensaje conserva la hora original de asistencia.
