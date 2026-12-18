@@ -11,7 +11,6 @@ import uuid
 import hashlib
 
 import psycopg
-from psycopg.conninfo import conninfo_to_dict
 from psycopg.rows import dict_row
 from cryptography.fernet import Fernet, InvalidToken
 
@@ -19,27 +18,10 @@ SCHOOL_ID = os.environ.get('SCHOOL_ID', 'plantel-10-chicbul').strip()
 LOCAL_TZ = ZoneInfo(os.environ.get('SCHOOL_TIMEZONE', 'America/Merida'))
 
 
-def offline_database_config(dsn):
-    config = conninfo_to_dict(dsn)
-    if (config.get('host') != '127.0.0.1'
-            or config.get('hostaddr', '127.0.0.1') != '127.0.0.1'
-            or config.get('service') or os.environ.get('PGSERVICE')
-            or not config.get('dbname') or not config.get('user')):
-        raise ValueError('El modo sin internet requiere una base explícita en 127.0.0.1, con usuario y sin servicio PostgreSQL.')
-    port = config.setdefault('port', '5432')
-    if not port.isascii() or not port.isdecimal() or not 1 <= int(port) <= 65535:
-        raise ValueError('Usa un único puerto PostgreSQL local válido.')
-    return config
-
-
 def connection():
     dsn = os.environ.get('DATABASE_URL', '').strip()
     if not dsn:
         raise RuntimeError('Configura DATABASE_URL en docs/.env (PostgreSQL local)')
-    if os.environ.get('ZENKAY_OFFLINE_PROFILE') in ('java', 'flask'):
-        config = offline_database_config(dsn)
-        return psycopg.connect(dsn, hostaddr='127.0.0.1', port=config['port'],
-                               row_factory=dict_row, connect_timeout=5)
     return psycopg.connect(dsn, row_factory=dict_row, connect_timeout=5)
 
 

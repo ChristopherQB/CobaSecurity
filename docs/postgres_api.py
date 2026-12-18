@@ -35,12 +35,6 @@ CORS(app, resources={r'/api/*':{'origins': list(local_auth.LOCAL_ORIGINS) if loc
      supports_credentials=local_auth.LOCAL_AUTH)
 
 
-@app.after_request
-def protect_response_cache(response):
-    response.headers['Cache-Control'] = 'no-store'
-    return response
-
-
 def principal(required='staff'):
     try:
         if local_auth.LOCAL_AUTH:
@@ -310,11 +304,9 @@ def users():
 
 if __name__=='__main__':
     from email_queue import email_worker
-    from mailer import delivery_enabled
     with store.connection() as db:
         db.execute('SELECT 1')
-    if delivery_enabled():
-        threading.Thread(target=email_worker,name='postgres-mail-worker',daemon=True).start()
+    threading.Thread(target=email_worker,name='postgres-mail-worker',daemon=True).start()
     app.run(host='127.0.0.1' if local_auth.LOCAL_AUTH else os.environ.get('DATA_API_HOST','127.0.0.1'),
             port=int(os.environ.get('DATA_API_PORT','5050')),
             debug=False,use_reloader=False)

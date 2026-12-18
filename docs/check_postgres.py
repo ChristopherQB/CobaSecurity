@@ -22,7 +22,7 @@ def main():
             db.execute('SELECT next_attempt_at, claim_id, claim_until FROM email_outbox LIMIT 0')
             db.execute('SELECT 1 FROM local_accounts LIMIT 0')
             db.execute('SELECT 1 FROM local_sessions LIMIT 0')
-    except (Error, RuntimeError, ValueError):
+    except (Error, RuntimeError):
         parser.exit(1, 'PostgreSQL no está listo. Revisa DATABASE_URL, permisos y el esquema de operación local.\n')
 
     if not args.sin_lector:

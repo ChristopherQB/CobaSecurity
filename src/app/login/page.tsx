@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useAuth } from '@/firebase';
 import { useLocalSession } from '@/components/auth/local-session';
-import { LOCAL_AUTH, OFFLINE_MODE } from '@/lib/auth-mode';
+import { LOCAL_AUTH } from '@/lib/auth-mode';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 
@@ -70,7 +70,6 @@ function LocalLogin() {
   }
 
   return <LoginCard><form onSubmit={submit} className="space-y-4">
-    {OFFLINE_MODE && <p className="rounded-md bg-muted p-3 text-sm">Modo sin internet. Los datos se guardan en esta computadora y el envío de correo está pausado.</p>}
     <div className="space-y-2"><Label htmlFor="username">Usuario local</Label><Input id="username" autoComplete="username" required value={username} onChange={event => setUsername(event.target.value)} /></div>
     <div className="space-y-2"><Label htmlFor="password">Contraseña</Label><Input id="password" autoComplete="current-password" type="password" required value={password} onChange={event => setPassword(event.target.value)} /></div>
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
@@ -107,7 +106,7 @@ function LoginCard({ children }: { children: React.ReactNode }) {
         <CardHeader className="text-center space-y-3 pt-8">
           <p className="text-xs font-bold uppercase tracking-[.17em] text-primary">COBACAM · Plantel 10 Chicbul</p>
           <CardTitle className="text-3xl font-extrabold tracking-tight">Sistema de Entradas y Salidas</CardTitle>
-          <CardDescription>Acceso para personal autorizado. Protege los datos de los alumnos y cierra tu sesión al terminar.</CardDescription>
+          <CardDescription>Control escolar y asistencia biométrica. Acceso exclusivo para personal autorizado.</CardDescription>
         </CardHeader>
         <CardContent className="pb-9 pt-3">
           {children}

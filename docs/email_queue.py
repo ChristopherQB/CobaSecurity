@@ -4,7 +4,7 @@ import time
 import uuid
 
 import pg_store as store
-from mailer import delivery_enabled, deliver_attendance_email
+from mailer import deliver_attendance_email
 
 
 def claim_due():
@@ -24,8 +24,6 @@ def claim_due():
 
 
 def send_next():
-    if not delivery_enabled():
-        return False
     item = claim_due()
     if not item:
         return False

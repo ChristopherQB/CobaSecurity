@@ -15,15 +15,6 @@ from mailer import Delivery, deliver_attendance_email
 
 
 class OperationUnitTests(unittest.TestCase):
-    def test_offline_delivery_does_not_contact_smtp(self):
-        with patch.dict(os.environ, {'ZENKAY_OFFLINE_PROFILE': 'java', 'ZENKAY_SMTP_ENABLED': '1'}):
-            with patch('mailer.smtplib.SMTP') as smtp, patch('mailer.smtplib.SMTP_SSL') as smtp_ssl:
-                result = deliver_attendance_email('tutor@example.test', 'Alumna ficticia', 'entrada',
-                                                  datetime.now(timezone.utc))
-                self.assertEqual(result, Delivery('pending', 'smtp_paused'))
-                smtp.assert_not_called()
-                smtp_ssl.assert_not_called()
-
     def test_uses_dedicated_senders_and_the_original_timestamp(self):
         values = {'SMTP_ENTRADA_USER': 'entrada@example.test', 'SMTP_ENTRADA_PASSWORD': 'password-entrada',
                   'SMTP_SALIDA_USER': 'salida@example.test', 'SMTP_SALIDA_PASSWORD': 'password-salida'}
@@ -89,23 +80,6 @@ class LocalOperationIntegrationTests(unittest.TestCase):
         from psycopg import sql
         with psycopg.connect(cls.base_dsn, autocommit=True) as connection:
             connection.execute(sql.SQL('DROP SCHEMA {} CASCADE').format(sql.Identifier(cls.schema)))
-
-    def test_offline_mode_uses_loopback_and_does_not_claim_mail(self):
-        import pg_store as store
-        from email_queue import send_next
-
-        with patch.dict(os.environ, {'ZENKAY_OFFLINE_PROFILE': 'java'}):
-            with store.connection() as db:
-                self.assertEqual(db.execute('SELECT 1 AS ok').fetchone()['ok'], 1)
-            for dsn in ('postgresql://tester@example.test/zenkay',
-                        'host=127.0.0.1 hostaddr=192.0.2.1 dbname=zenkay user=tester'):
-                with patch.dict(os.environ, {'DATABASE_URL': dsn}), patch('pg_store.psycopg.connect') as connect:
-                    with self.assertRaises(ValueError):
-                        store.connection()
-                    connect.assert_not_called()
-            with patch('email_queue.claim_due') as claim:
-                self.assertFalse(send_next())
-                claim.assert_not_called()
 
     def test_student_import_rejects_partial_batches_and_serializes_retries(self):
         import pg_store as store

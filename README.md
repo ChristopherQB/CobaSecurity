@@ -8,8 +8,6 @@
 
 Sistema de asistencia escolar desarrollado para el **COBACAM, Plantel 10 Chicbul, Campeche**. El personal puede registrar entradas y salidas con un lector de huellas USB o desde la interfaz web, corregir movimientos con auditoría y consultar reportes. En una PC con Windows, el registro sigue disponible cuando se cae internet y los avisos a las familias quedan en cola.
 
-El modo sin internet arranca la aplicación ya compilada, usa cuentas locales y pausa el envío de correo. El lector se habilita explícitamente después de la revisión del plantel. [Arranque sin internet](docs/OPERACION_LOCAL.md) · [Protección de datos del alumnado](docs/PRIVACIDAD.md)
-
 **Java 21 y Spring Boot** implementan el registro manual individual y la anulación. **PostgreSQL** guarda los movimientos y la cola de correo. **Python y Flask** gestionan las sesiones, las consultas, el lector ZKTeco y el envío SMTP. La interfaz está hecha con **Next.js y TypeScript**.
 
 *School attendance system with a Java and Spring Boot API, PostgreSQL, USB fingerprint integration, and offline operation on a single Windows PC.*
@@ -66,14 +64,14 @@ Necesitas Git, Node.js 22 con npm, Python 3.10 o posterior, PostgreSQL, Java 21 
 1. Clona el repositorio y ejecuta `.\INSTALAR_WINDOWS.bat` desde la raíz para instalar las dependencias y crear los archivos de configuración. Para probar asistencia manual, ejecuta `.\INSTALAR_WINDOWS.bat sin-lector`.
 2. Crea una base PostgreSQL local y aplica [el esquema inicial](docs/schema_postgres.sql). Si ya tienes una base V9, sigue la ruta de actualización de la [guía de operación local](docs/OPERACION_LOCAL.md).
 3. Completa `docs/.env` con la conexión a PostgreSQL y, si vas a usar el lector, la clave de cifrado. Crea una cuenta con `.\docs\venv\Scripts\python.exe docs\create_local_account.py demo-admin admin`. El comando solicita la contraseña de forma interactiva.
-4. Compila el perfil local con Java. Este perfil obtiene la conexión PostgreSQL de `docs/.env`.
+4. Configura las variables `ATTENDANCE_JDBC_URL`, `ATTENDANCE_DB_USER` y `ATTENDANCE_DB_PASSWORD` para la misma base. Compila y arranca desde esa terminal. [Configuración JDBC](attendance-java/README.md#arranque-local)
 
    ```powershell
    mvn -f attendance-java/pom.xml package
-   .\iniciar_offline.bat preparar java
+   .\iniciar_local.bat java
    ```
 
-5. Arranca con `.\iniciar_offline.bat iniciar java`. Abre [la aplicación local](http://127.0.0.1:9002), inicia sesión y registra una entrada manual con un alumno ficticio. Revisa el historial y prueba la anulación con la cuenta de administrador. Para probar el lector, agrega `con-lector` al comando de arranque.
+5. Para una instalación sin lector, arranca con `.\iniciar_local.bat java sin-lector`. Abre [la aplicación local](http://127.0.0.1:9002), inicia sesión y registra una entrada manual con un alumno ficticio. Revisa el historial y prueba la anulación con la cuenta de administrador.
 
 [Operación sin internet y configuración SMTP](docs/OPERACION_LOCAL.md) · [Instalación con Google](docs/INSTALACION_GOOGLE.md) · [Piloto por red local](docs/PILOTO_RED_LOCAL.md) · [Historial de cambios](docs/HISTORIAL.md)
 
