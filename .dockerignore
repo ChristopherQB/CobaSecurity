@@ -2,10 +2,13 @@ node_modules
 .next
 .git
 .idx
+attendance-java/target
 docs/venv
 docs/.env
 .env*
 **/serviceAccountKey.json
+**/students.json
 docs/.private
 __pycache__
 *.pyc
+*.sqlite3*

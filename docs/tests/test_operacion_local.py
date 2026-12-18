@@ -18,11 +18,16 @@ class OperationUnitTests(unittest.TestCase):
     def test_uses_dedicated_senders_and_the_original_timestamp(self):
         values = {'SMTP_ENTRADA_USER': 'entrada@example.test', 'SMTP_ENTRADA_PASSWORD': 'password-entrada',
                   'SMTP_SALIDA_USER': 'salida@example.test', 'SMTP_SALIDA_PASSWORD': 'password-salida'}
-        with patch.dict(os.environ, values, clear=True), patch('mailer.smtplib.SMTP') as smtp:
+        with (
+            patch.dict(os.environ, values, clear=True),
+            patch('mailer.ssl.create_default_context') as tls,
+            patch('mailer.smtplib.SMTP') as smtp,
+        ):
             timestamp = datetime(2026, 12, 15, 7, 15, tzinfo=timezone.utc)
             for kind in ('entrada', 'salida'):
                 outcome = deliver_attendance_email('tutor@example.test', 'Alumno ficticio', kind, timestamp, kind)
                 self.assertEqual(outcome.status, 'sent')
+                smtp.return_value.starttls.assert_called_with(context=tls.return_value)
                 smtp.return_value.login.assert_called_with(f'{kind}@example.test', f'password-{kind}')
                 args, kwargs = smtp.return_value.send_message.call_args
                 self.assertEqual(kwargs['from_addr'], f'{kind}@example.test')

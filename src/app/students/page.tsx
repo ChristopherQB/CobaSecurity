@@ -1,6 +1,5 @@
 'use client';
 import * as React from 'react';
-import * as XLSX from 'xlsx';
 import { PlusCircle, RefreshCw, Upload, MapPin, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -26,6 +25,7 @@ export default function StudentsPage() {
   const {isAdmin}=useRole();
   const {toast}=useToast();
   const fileInput=React.useRef<HTMLInputElement>(null);
+  const importAttempt=React.useRef(0);
   const [isFormOpen,setIsFormOpen]=React.useState(false);
   const [editingStudent,setEditingStudent]=React.useState<Student|null>(null);
   const [studentToDelete,setStudentToDelete]=React.useState<Student|null>(null);
@@ -84,9 +84,15 @@ export default function StudentsPage() {
     catch(e){toast({variant:'destructive',title:'No se pudo eliminar comunidad',description:e instanceof Error?e.message:'Error'});}
   };
   const onImportFile=async(event:React.ChangeEvent<HTMLInputElement>)=>{
-    const file=event.target.files?.[0];if(!file)return;
+    const file = event.currentTarget.files?.[0];
+    if (!file) return;
+    event.currentTarget.value = '';
+    const attempt = ++importAttempt.current;
+    setPendingRows([]);
     try{
+      const XLSX = await import('xlsx');
       const wb=XLSX.read(await file.arrayBuffer(),{type:'array'});
+      if (attempt !== importAttempt.current) return;
       const rows=XLSX.utils.sheet_to_json<Record<string,unknown>>(wb.Sheets[wb.SheetNames[0]],{defval:''});
       const normalized=(s:string)=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
       const get=(row:Record<string,unknown>,names:string[])=>{
@@ -100,8 +106,11 @@ export default function StudentsPage() {
       })).filter(r=>r.nombre);
       setPendingRows(parsed as StudentFormValues[]);
       toast({title:'Excel leído',description:`${parsed.length} alumnos listos para revisar.`});
-    }catch(e){toast({variant:'destructive',title:'Excel inválido',description:e instanceof Error?e.message:'Error'});}
-    if(fileInput.current)fileInput.current.value='';
+    }catch(e){
+      if (attempt === importAttempt.current) {
+        toast({variant:'destructive',title:'No se pudo leer el Excel',description:e instanceof Error?e.message:'Error'});
+      }
+    }
   };
   const confirmImport=async()=>{
     if(!pendingRows.length)return;

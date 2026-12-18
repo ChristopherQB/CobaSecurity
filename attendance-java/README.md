@@ -2,7 +2,7 @@
 
 Este servicio registra y anula entradas y salidas individuales desde la pantalla **Asistencia manual**. Next.js sigue consultando el historial en Flask. Ambos servicios escriben y leen la misma base PostgreSQL con el [esquema V9](../docs/schema_postgres.sql).
 
-Flask comprueba la sesión de Firebase y devuelve el usuario y su rol mediante `/api/me`. Java requiere `staff` o `admin` para registrar y `admin` para anular. Las operaciones por lote, los permisos, las justificaciones y el servicio USB siguen en Python.
+Flask comprueba la sesión local o el token de Firebase, según el modo de acceso. Devuelve el usuario y su rol mediante `/api/me`. Java requiere `staff` o `admin` para registrar y `admin` para anular. Las operaciones por lote, las justificaciones y el servicio USB siguen en Python.
 
 ## Arranque local
 

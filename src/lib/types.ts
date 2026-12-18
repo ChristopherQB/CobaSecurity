@@ -1,5 +1,3 @@
-import { z } from 'zod';
-
 export type Student = {
   id: string;
   matricula: string;
@@ -43,12 +41,3 @@ export type NotificationLog = {
   status: 'success' | 'failed';
   reason?: string;
 };
-
-export const AttendanceEmailInputSchema = z.object({
-  to: z.string().email(),
-  studentName: z.string(),
-  eventType: z.enum(['entrada', 'salida']),
-  eventTimestamp: z.date(),
-});
-
-export type AttendanceEmailInput = z.infer<typeof AttendanceEmailInputSchema>;

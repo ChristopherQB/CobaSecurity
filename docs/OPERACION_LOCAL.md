@@ -16,7 +16,9 @@ Para tres puestos que comparten un servidor, consulta la [guía del piloto por r
    ```
 
 4. Ejecuta `iniciar_local.bat` y abre `http://127.0.0.1:9002`. El modo local usa cuentas de PostgreSQL con contraseñas protegidas mediante scrypt y sesiones revocables de ocho horas. El acceso se limita al equipo que ejecuta los servicios. Para Google se siguen usando los ejecutores habituales, con las variables de modo local desactivadas.
-5. Para usar Spring Boot en el registro individual, compila el JAR con `mvn -f attendance-java/pom.xml package` antes de desconectar Internet. Configura las credenciales JDBC de la misma base siguiendo la [guía de Java](../attendance-java/README.md) y ejecuta `iniciar_local.bat java` desde esa terminal. El script inicia Java, Flask, el lector y Next.js. Para usar solo Flask, deja vacía `NEXT_PUBLIC_MANUAL_ATTENDANCE_API_URL` y ejecuta el script sin argumentos.
+5. Para usar Spring Boot en el registro individual, compila el JAR con `mvn -f attendance-java/pom.xml package` antes de desconectar Internet. Configura las credenciales JDBC de la misma base siguiendo la [guía de Java](../attendance-java/README.md) y ejecuta `iniciar_local.bat java` desde esa terminal. Para usar solo Flask, ejecuta `iniciar_local.bat`. El iniciador comprueba PostgreSQL antes de iniciar los servicios.
+
+Para probar asistencia manual sin el SDK biométrico, instala con `INSTALAR_WINDOWS.bat sin-lector` y arranca con `iniciar_local.bat java sin-lector` o `iniciar_local.bat flask sin-lector`.
 
 ### Dos remitentes y cola SMTP
 

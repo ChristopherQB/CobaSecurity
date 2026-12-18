@@ -59,11 +59,11 @@ Los datos escolares migraron de Firestore a PostgreSQL en la versión 9. Spring 
 
 ## Inicio en Windows
 
-Necesitas Git, Node.js con npm, Python 3.10, PostgreSQL, Java 21 y Maven. Para probar huellas, instala el controlador y el SDK de Windows compatibles con el ZK9500. Haz la instalación inicial y la compilación de Java con internet.
+Necesitas Git, Node.js 22 con npm, Python 3.10 o posterior, PostgreSQL, Java 21 y Maven. Haz la instalación inicial y la compilación de Java con internet. Para probar huellas, instala el controlador y el SDK de Windows compatibles con el ZK9500.
 
-1. Clona el repositorio y ejecuta `.\INSTALAR_WINDOWS.bat` desde la raíz para instalar las dependencias y crear los archivos de configuración de ejemplo.
+1. Clona el repositorio y ejecuta `.\INSTALAR_WINDOWS.bat` desde la raíz para instalar las dependencias y crear los archivos de configuración. Para probar asistencia manual, ejecuta `.\INSTALAR_WINDOWS.bat sin-lector`.
 2. Crea una base PostgreSQL local y aplica [el esquema inicial](docs/schema_postgres.sql). Si ya tienes una base V9, sigue la ruta de actualización de la [guía de operación local](docs/OPERACION_LOCAL.md).
-3. Completa `docs/.env` con la conexión a PostgreSQL y la clave de cifrado para el lector. Crea una cuenta con `.\docs\venv\Scripts\python.exe docs\create_local_account.py demo-admin admin`. El comando solicita la contraseña de forma interactiva.
+3. Completa `docs/.env` con la conexión a PostgreSQL y, si vas a usar el lector, la clave de cifrado. Crea una cuenta con `.\docs\venv\Scripts\python.exe docs\create_local_account.py demo-admin admin`. El comando solicita la contraseña de forma interactiva.
 4. Configura las variables `ATTENDANCE_JDBC_URL`, `ATTENDANCE_DB_USER` y `ATTENDANCE_DB_PASSWORD` para la misma base. Compila y arranca desde esa terminal. [Configuración JDBC](attendance-java/README.md#arranque-local)
 
    ```powershell
@@ -71,7 +71,7 @@ Necesitas Git, Node.js con npm, Python 3.10, PostgreSQL, Java 21 y Maven. Para p
    .\iniciar_local.bat java
    ```
 
-5. Abre [la aplicación local](http://127.0.0.1:9002), inicia sesión y registra una entrada manual con un alumno ficticio. Revisa el historial y prueba la anulación con la cuenta de administrador. El flujo manual puede probarse con el lector desconectado.
+5. Para una instalación sin lector, arranca con `.\iniciar_local.bat java sin-lector`. Abre [la aplicación local](http://127.0.0.1:9002), inicia sesión y registra una entrada manual con un alumno ficticio. Revisa el historial y prueba la anulación con la cuenta de administrador.
 
 [Operación sin internet y configuración SMTP](docs/OPERACION_LOCAL.md) · [Instalación con Google](INSTALACION.md) · [Piloto por red local](docs/PILOTO_RED_LOCAL.md)
 
@@ -88,10 +88,10 @@ Usa una base PostgreSQL dedicada a pruebas y un usuario con permiso para crear e
 ```powershell
 mvn -f attendance-java/pom.xml test
 .\docs\venv\Scripts\python.exe -m unittest discover -s docs/tests
-node --experimental-strip-types --test tests/attendance-report.test.mjs
+npm test
 ```
 
-El comando de TypeScript está pensado para Node.js 22. La verificación local de la versión publicada aprobó **14 pruebas automatizadas** y compiló Java y Next.js.
+El [flujo de GitHub Actions](.github/workflows/pruebas.yml) ejecuta las suites contra PostgreSQL 18, empaqueta Java y compila Next.js. Las dependencias de Python para CI están en [`docs/requirements-api.txt`](docs/requirements-api.txt).
 
 ## Alcance operativo
 

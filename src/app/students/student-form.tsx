@@ -31,15 +31,12 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 
 const studentSchema = z.object({
-  nombre: z.string().default(''),
+  nombre: z.string().trim().min(1, 'Ingresa el nombre del alumno.'),
   matricula: z.string().default(''),
   telefono_tutor: z.string().default(''),
-  correo_tutor: z.union([z.literal(''), z.string().email('Correo inválido')]).default(''),
+  correo_tutor: z.union([z.literal(''), z.email()], { error: 'Correo inválido.' }).default(''),
   grupo: z.string().default(''),
   comunidad: z.string().default(''),
-}).refine(data => Object.values(data).some(value => value.trim() !== ''), {
-  message: 'Ingresa al menos un dato para registrar al alumno.',
-  path: ['nombre'],
 });
 
 export type StudentFormValues = z.infer<typeof studentSchema>;
@@ -54,7 +51,7 @@ interface StudentFormProps {
 }
 
 export function StudentForm({ onSubmit, onClose, comunidades, onAddComunidad, onRemoveComunidad, initialData }: StudentFormProps) {
-  const form = useForm<StudentFormValues>({
+  const form = useForm<z.input<typeof studentSchema>, unknown, StudentFormValues>({
     resolver: zodResolver(studentSchema),
     defaultValues: initialData || {
         nombre: '',
