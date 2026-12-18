@@ -69,6 +69,15 @@ def denied(role='staff'):
     return person, None
 
 
+def json_object(*, allow_empty=False):
+    if allow_empty and not request.get_data():
+        return {}
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        raise ValueError('Envía un objeto JSON válido.')
+    return body
+
+
 @app.errorhandler(ValueError)
 def value_error(error):
     return jsonify({'error':str(error)}),400
@@ -138,7 +147,7 @@ def students():
     if request.method=='GET':
         since = request.args.get('since')
         return jsonify({'students':store.all_students(since)})
-    return jsonify({'student':store.save_student(request.get_json(silent=True) or {})}),201
+    return jsonify({'student':store.save_student(json_object())}),201
 
 
 @app.route('/api/students/<student_id>',methods=['PATCH','DELETE'])
@@ -146,7 +155,7 @@ def student_one(student_id):
     _, error = denied('admin')
     if error:return error
     if request.method=='PATCH':
-        return jsonify({'student':store.save_student(request.get_json(silent=True) or {},student_id)})
+        return jsonify({'student':store.save_student(json_object(), student_id)})
     # Baja lógica: no elimina el historial de asistencia.
     store.deactivate_student(student_id)
     return jsonify({'success':True, 'message':'Alumno desactivado; detén/sincroniza el sensor'})
@@ -156,23 +165,7 @@ def student_one(student_id):
 def student_import():
     _,error=denied('admin')
     if error:return error
-    records=(request.get_json(silent=True) or {}).get('students')
-    if not isinstance(records,list) or len(records)>1000:
-        raise ValueError('Envía hasta 1000 alumnos en un lote')
-    for student in records:
-        if not isinstance(student,dict) or not student.get('nombre'):
-            raise ValueError('Fila sin nombre')
-    # Conservar duplicados antiguos por ID; rechazar matrícula repetida en nuevas importaciones.
-    seen={s['matricula'].casefold() for s in store.all_students() if s['matricula']}
-    added=0; skipped=0
-    for student in records:
-        matricula=str(student.get('matricula','')).strip().casefold()
-        if matricula and matricula in seen:
-            skipped+=1;continue
-        store.save_student(student)
-        added+=1
-        if matricula:seen.add(matricula)
-    return jsonify({'added':added,'skipped':skipped})
+    return jsonify(store.import_students(json_object().get('students')))
 
 
 @app.route('/api/communities',methods=['GET','POST'])
@@ -180,7 +173,7 @@ def communities():
     _,error=denied('admin' if request.method=='POST' else 'staff')
     if error:return error
     if request.method=='GET':return jsonify({'communities':store.list_communities()})
-    name=str((request.get_json(silent=True) or {}).get('name','')).strip().upper()
+    name=str(json_object().get('name','')).strip().upper()
     if not name or len(name)>100:raise ValueError('Nombre de comunidad inválido')
     store.add_community(name)
     return jsonify({'success':True})
@@ -204,11 +197,14 @@ def attendance():
         if date:datetime.strptime(date,'%Y-%m-%d')
         if month:datetime.strptime(month,'%Y-%m')
         return jsonify({'attendance':store.events(date_str=date,month=month,student_id=sid,changed_since=request.args.get('since'))})
-    data=request.get_json(silent=True) or {}
+    data=json_object()
     kind=str(data.get('type',''))
     if kind not in ('entrada','salida','permiso','justificacion'):
         raise ValueError('Tipo inválido')
-    at=datetime.fromisoformat(data['timestamp'].replace('Z','+00:00')) if data.get('timestamp') else None
+    timestamp = data.get('timestamp')
+    if timestamp is not None and not isinstance(timestamp, str):
+        raise ValueError('La fecha del movimiento debe tener formato ISO 8601.')
+    at = datetime.fromisoformat(timestamp.replace('Z', '+00:00')) if timestamp else None
     try:
         item=store.register_event(str(data.get('studentId','')),kind,is_manual=True,at=at,reason=data.get('reason'))
         return jsonify({'attendance':item}),201
@@ -249,7 +245,7 @@ def attendance_batch():
     # Registrar múltiples entradas o salidas en una sola transacción.
     _,error=denied()
     if error:return error
-    data=request.get_json(silent=True) or {}
+    data=json_object()
     records=store.register_events_batch(data.get('studentIds'),str(data.get('type','')))
     return jsonify({'success':True,'count':len(records)}),201
 
@@ -259,7 +255,7 @@ def attendance_batch():
 def attendance_void_batch():
     person,error=denied('admin')
     if error:return error
-    data=request.get_json(silent=True) or {}
+    data=json_object()
     count=store.void_events_batch(data.get('eventIds'),str(data.get('type','')),
                                   data.get('reason'),person[0]['uid'])
     return jsonify({'success':True,'count':count})
@@ -269,7 +265,7 @@ def attendance_void_batch():
 def attendance_void(event_id):
     person,error=denied('admin')
     if error:return error
-    data=request.get_json(silent=True) or {}
+    data=json_object(allow_empty=True)
     store.void_event(event_id,str(data.get('reason') or 'Corrección administrativa'),person[0]['uid'])
     return jsonify({'success':True})
 
@@ -297,7 +293,7 @@ def users():
     if error:return error
     if local_auth.LOCAL_AUTH:
         return jsonify({'error':'Crea o actualiza las cuentas desde la herramienta de usuarios locales.'}),409
-    data=request.get_json(silent=True) or {}
+    data=json_object()
     uid=str(data.get('uid','')).strip(); role=str(data.get('role','')).strip()
     if not uid or len(uid)>256:raise ValueError('UID inválido')
     # Verificar que la cuenta realmente existe en Firebase Authentication.

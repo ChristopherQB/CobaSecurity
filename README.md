@@ -73,7 +73,7 @@ Necesitas Git, Node.js 22 con npm, Python 3.10 o posterior, PostgreSQL, Java 21 
 
 5. Para una instalación sin lector, arranca con `.\iniciar_local.bat java sin-lector`. Abre [la aplicación local](http://127.0.0.1:9002), inicia sesión y registra una entrada manual con un alumno ficticio. Revisa el historial y prueba la anulación con la cuenta de administrador.
 
-[Operación sin internet y configuración SMTP](docs/OPERACION_LOCAL.md) · [Instalación con Google](INSTALACION.md) · [Piloto por red local](docs/PILOTO_RED_LOCAL.md)
+[Operación sin internet y configuración SMTP](docs/OPERACION_LOCAL.md) · [Instalación con Google](docs/INSTALACION_GOOGLE.md) · [Piloto por red local](docs/PILOTO_RED_LOCAL.md) · [Historial de cambios](docs/HISTORIAL.md)
 
 ## Pruebas
 

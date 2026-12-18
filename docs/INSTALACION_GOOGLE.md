@@ -1,6 +1,6 @@
-# Instalación ZENKAY V9 — PostgreSQL
+# Instalación de ZENKAY con Google
 
-Esta es una **versión candidata para pruebas**. Lee `MIGRACION_POSTGRESQL.md` antes de instalarla.
+Para una instalación que proviene de Firestore, sigue la [guía de migración](MIGRACION_POSTGRESQL.md). Para cuentas con contraseña, usa la [guía de operación local](OPERACION_LOCAL.md).
 
 - Firebase Authentication: exclusivamente inicio de sesión con Google.
 - PostgreSQL local: alumnos, asistencia, permisos, configuración, huellas cifradas y notificaciones.

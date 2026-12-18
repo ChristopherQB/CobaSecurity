@@ -7,7 +7,7 @@ if not exist "node_modules\next\dist\bin\next" (
   exit /b 1
 )
 if not exist .env.local (
-  echo Configura .env.local siguiendo INSTALACION.md.
+  echo Configura .env.local siguiendo docs\INSTALACION_GOOGLE.md.
   pause
   exit /b 1
 )

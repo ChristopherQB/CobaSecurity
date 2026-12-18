@@ -79,22 +79,56 @@ def get_student(student_id):
     return student_json(row) if row else None
 
 
-def save_student(data, student_id=None):
-    keys = ('matricula','nombre','telefono_tutor','correo_tutor','grupo','comunidad')
-    if not str(data.get('nombre','')).strip():
-        raise ValueError('Se requiere el nombre del alumno')
-    item = {key:str(data.get(key,'')).strip()[:255] for key in keys}
-    student_id = student_id or str(uuid.uuid4())
-    with transaction() as con:
-        result = con.execute('''INSERT INTO students (id,school_id,matricula,nombre,telefono_tutor,correo_tutor,grupo,comunidad)
+STUDENT_FIELDS = ('matricula', 'nombre', 'telefono_tutor', 'correo_tutor', 'grupo', 'comunidad')
+
+
+def _student_fields(data):
+    if not isinstance(data, dict) or not isinstance(data.get('nombre'), str) or not data['nombre'].strip():
+        raise ValueError('Se requiere el nombre del alumno.')
+    return {key: str(data[key]).strip()[:255] if data.get(key) is not None else '' for key in STUDENT_FIELDS}
+
+
+def _save_student(con, item, student_id):
+    result = con.execute('''INSERT INTO students (id,school_id,matricula,nombre,telefono_tutor,correo_tutor,grupo,comunidad)
           VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
           ON CONFLICT(id) DO UPDATE SET matricula=excluded.matricula,nombre=excluded.nombre,
            telefono_tutor=excluded.telefono_tutor,correo_tutor=excluded.correo_tutor,
            grupo=excluded.grupo,comunidad=excluded.comunidad,updated_at=now()
           WHERE students.school_id=excluded.school_id
-          RETURNING *''', (student_id,SCHOOL_ID,*(item[k] for k in keys))).fetchone()
-        if result is None: raise ValueError('Alumno de otro plantel')
-        return student_json(result)
+          RETURNING *''', (student_id, SCHOOL_ID, *(item[key] for key in STUDENT_FIELDS))).fetchone()
+    if result is None:
+        raise ValueError('Alumno de otro plantel')
+    return student_json(result)
+
+
+def save_student(data, student_id=None):
+    item = _student_fields(data)
+    with transaction() as con:
+        return _save_student(con, item, student_id or str(uuid.uuid4()))
+
+
+def import_students(records):
+    if not isinstance(records, list) or len(records) > 1000:
+        raise ValueError('Envía hasta 1000 alumnos en un lote.')
+    rows = [_student_fields(record) for record in records]
+    skipped = 0
+    with transaction() as con:
+        # Dos importaciones del mismo plantel deben leer el padrón por turnos.
+        con.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (f'import_students:{SCHOOL_ID}',))
+        seen = {
+            row['matricula'].strip().casefold()
+            for row in con.execute('SELECT matricula FROM students WHERE school_id=%s', (SCHOOL_ID,))
+            if row['matricula'].strip()
+        }
+        for row in rows:
+            matricula = row['matricula'].casefold()
+            if matricula and matricula in seen:
+                skipped += 1
+                continue
+            _save_student(con, row, str(uuid.uuid4()))
+            if matricula:
+                seen.add(matricula)
+    return {'added': len(rows) - skipped, 'skipped': skipped}
 
 
 def deactivate_student(student_id):

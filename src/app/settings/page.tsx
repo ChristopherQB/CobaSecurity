@@ -58,7 +58,7 @@ export default function SettingsPage() {
     <Card><CardHeader><CardTitle>Seguridad y respaldos</CardTitle></CardHeader><CardContent className="space-y-2 text-sm">
       <p>{LOCAL_AUTH ? 'Las cuentas y los datos del plantel se guardan en PostgreSQL local.' : 'Firebase verifica el inicio de sesión con Google. PostgreSQL conserva los datos del plantel.'}</p>
       <p>Protege los respaldos y la clave BIOMETRIC_FERNET_KEY: sin ella no se recuperan las huellas.</p>
-      <p>Antes de usar datos reales, sigue MIGRACION_POSTGRESQL.md. Nunca expongas PostgreSQL ni sus contraseñas en la página web.</p>
+      <p>Antes de usar datos reales, consulta la guía de operación local del repositorio. Mantén PostgreSQL y sus credenciales en el servidor.</p>
     </CardContent></Card>
   </main>;
 }

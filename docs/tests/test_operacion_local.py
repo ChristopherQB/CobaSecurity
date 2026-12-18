@@ -81,6 +81,36 @@ class LocalOperationIntegrationTests(unittest.TestCase):
         with psycopg.connect(cls.base_dsn, autocommit=True) as connection:
             connection.execute(sql.SQL('DROP SCHEMA {} CASCADE').format(sql.Identifier(cls.schema)))
 
+    def test_student_import_rejects_partial_batches_and_serializes_retries(self):
+        import pg_store as store
+        from werkzeug.security import generate_password_hash
+
+        origin = {'Origin': 'http://127.0.0.1:9002'}
+        credentials = {'username': 'admin-import', 'password': 'clave-ficticia-import'}
+        with store.transaction() as db:
+            db.execute("INSERT INTO users(uid,school_id,role) VALUES ('admin-import',%s,'admin')", (self.school,))
+            db.execute("INSERT INTO local_accounts VALUES ('admin-import','admin-import',%s)",
+                       (generate_password_hash(credentials['password'], method='scrypt:32768:8:3'),))
+
+        student = {'nombre': 'Alumna ficticia', 'matricula': 'IMPORT-01'}
+        with self.app.test_client() as web:
+            self.assertEqual(web.post('/api/local-session', json=credentials, headers=origin).status_code, 200)
+            for path in ('/api/students/import', '/api/attendance', '/api/attendance/batch'):
+                self.assertEqual(web.post(path, json=['objeto requerido'], headers=origin).status_code, 400)
+            response = web.post('/api/attendance', json={
+                'studentId': 'uno', 'type': 'entrada', 'timestamp': 123,
+            }, headers=origin)
+            self.assertEqual(response.status_code, 400)
+            response = web.post('/api/students/import', json={
+                'students': [student, {'nombre': '  ', 'matricula': 'IMPORT-INVALID'}],
+            }, headers=origin)
+            self.assertEqual(response.status_code, 400)
+        self.assertFalse(any(row['matricula'] == 'IMPORT-01' for row in store.all_students()))
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(store.import_students, ([student], [{**student, 'matricula': ' import-01 '}])))
+        self.assertCountEqual(results, [{'added': 1, 'skipped': 0}, {'added': 0, 'skipped': 1}])
+
     def test_local_login_attendance_and_mail_retry(self):
         import pg_store as store
         from email_queue import send_next

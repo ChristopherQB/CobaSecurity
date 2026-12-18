@@ -32,12 +32,3 @@ export type ProcessedAttendance = {
   entrada: Date | null;
   salida: Date | null;
 };
-
-export type NotificationLog = {
-  id: string;
-  studentName: string;
-  eventType: 'entrada' | 'salida';
-  timestamp: Date;
-  status: 'success' | 'failed';
-  reason?: string;
-};

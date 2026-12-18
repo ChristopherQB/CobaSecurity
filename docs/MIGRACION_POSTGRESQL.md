@@ -1,4 +1,4 @@
-# ZENKAY V9 — guía de migración de Firebase Firestore a PostgreSQL
+# Migración de Firestore a PostgreSQL
 
 **Estado: versión candidata, NO instalar directamente sobre producción sin pruebas.**
 
