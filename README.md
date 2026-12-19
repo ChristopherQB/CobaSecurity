@@ -16,15 +16,27 @@ Sistema de asistencia escolar desarrollado para el **COBACAM, Plantel 10 Chicbul
 
 ## Capturas
 
-Capturas de una demo local con datos ficticios.
+Capturas de una demo local con datos ficticios y sin lector USB conectado.
 
-### Panel de asistencia
+### Control biométrico
 
-![Panel de CobaSecurity con resumen y movimientos de asistencia de ejemplo](docs/capturas/panel.png)
+![Controles de entrada y salida y estado del lector ZKTeco en la demo](docs/capturas/control-biometrico.png)
 
-### Registro manual
+### Panel de control
 
-![Pantalla de asistencia manual con filtros y controles de entrada y salida](docs/capturas/registro-manual.png)
+![Resumen y movimientos de asistencia de ejemplo](docs/capturas/panel.png)
+
+### Alumnos
+
+![Listado de alumnos ficticios con filtros por nombre y grupo](docs/capturas/alumnos.png)
+
+### Asistencia
+
+![Calendario e historial de asistencia con registros ficticios](docs/capturas/asistencia.png)
+
+### Asistencia manual
+
+![Filtros de alumnos y controles de entrada y salida manual](docs/capturas/registro-manual.png)
 
 ## Funcionalidades
 
