@@ -14,6 +14,18 @@ Sistema de asistencia escolar desarrollado para el **COBACAM, Plantel 10 Chicbul
 
 [Arquitectura](#arquitectura) · [API en Java](#api-de-asistencia-manual) · [Inicio en Windows](#inicio-en-windows) · [Pruebas](#pruebas)
 
+## Capturas
+
+Capturas de una demo local con datos ficticios.
+
+### Panel de asistencia
+
+![Panel de CobaSecurity con resumen y movimientos de asistencia de ejemplo](docs/capturas/panel.png)
+
+### Registro manual
+
+![Pantalla de asistencia manual con filtros y controles de entrada y salida](docs/capturas/registro-manual.png)
+
 ## Funcionalidades
 
 - **Asistencia biométrica y manual.** Enrolamiento e identificación con un lector ZKTeco ZK9500. Si el USB se desconecta, el personal puede seguir registrando desde la pantalla de asistencia manual.
