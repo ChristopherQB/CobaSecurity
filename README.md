@@ -14,6 +14,8 @@ Sistema de asistencia escolar desarrollado para el **COBACAM, Plantel 10 Chicbul
 
 [Arquitectura](#arquitectura) · [API en Java](#api-de-asistencia-manual) · [Inicio en Windows](#inicio-en-windows) · [Pruebas](#pruebas)
 
+La variante [CobaSecurity-Offline](https://github.com/ChristopherQB/CobaSecurity-Offline) documenta el arranque de la aplicación ya compilada con cuentas locales y el envío de correo en pausa.
+
 ## Capturas
 
 Capturas de una demo local con datos ficticios y sin lector USB conectado.
@@ -123,4 +125,4 @@ El [flujo de GitHub Actions](.github/workflows/pruebas.yml) ejecuta las suites c
 - **Pruebas del plantel pendientes.** Falta validar el flujo completo con el lector físico y los remitentes institucionales. La guía de red local documenta el piloto para varios puestos.
 - **Datos de desarrollo.** Usa alumnos ficticios y conserva fuera de Git las credenciales, las bases escolares y la clave de cifrado de las plantillas biométricas.
 
-**Autor.** [Christopher · GitHub](https://github.com/christomdf-oss)
+**Autor.** [Christopher · GitHub](https://github.com/ChristopherQB)
